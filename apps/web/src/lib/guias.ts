@@ -80,10 +80,10 @@ export const GUIAS: Guia[] = [
   },
   {
     "slug": "como-montar-eletroposto",
-    "title": "Como montar um eletroposto: planejamento, instalação e gestão",
-    "h1": "Como montar um eletroposto",
-    "description": "Planeje um eletroposto em comércio ou terreno: demanda, instalação elétrica, escolha do carregador, custos e gestão das recargas.",
-    "intro": "Um comércio, estacionamento ou terreno pode receber um ponto de recarga. Mas comprar o carregador é só uma parte do projeto. Antes de investir, avalie quem vai usar, por quanto tempo, quanto custa operar e como acompanhar cada recarga.",
+    "title": "Gestão de eletroposto: como montar e operar um ponto de recarga",
+    "h1": "Como montar e gerir um eletroposto",
+    "description": "Como montar um eletroposto e fazer a gestão da operação: demanda, rede elétrica, escolha do carregador, custos, pagamento e acompanhamento das recargas.",
+    "intro": "Um comércio, estacionamento ou terreno pode receber um ponto de recarga. Mas comprar o carregador é só uma parte do projeto. Antes de investir, avalie quem vai usar, por quanto tempo, quanto custa operar e como será a gestão do eletroposto no dia a dia: preço por kWh, pagamentos e acompanhamento de cada recarga.",
     "sections": [
       {
         "h": "1. Comece pelo público e pelo local",
@@ -129,10 +129,11 @@ export const GUIAS: Guia[] = [
         ]
       },
       {
-        "h": "6. Organize pagamento e acompanhamento",
+        "h": "6. Planeje a gestão do eletroposto",
         "p": [
-          "No Telektro, o eletroposto pode disponibilizar um QR para o motorista acessar a recarga pré-paga. A liberação depende da confirmação do pagamento e da resposta do carregador. O consumo medido serve de base para a cobrança.",
-          "O dono acompanha vendas e consumo no painel. O Telektro é software: não inclui equipamento, instalação nem garantia de demanda. Confirme condições comerciais, pagamento e repasse antes de contratar."
+          "Depois de aberto, o eletroposto vira uma operação que precisa de gestão: definir e ajustar o preço por kWh, acompanhar cada recarga, receber os pagamentos e saber se o carregador está disponível. Cobrar e controlar isso manualmente não escala e esconde o resultado real do ponto.",
+          "Um software de gestão de eletropostos centraliza essa rotina. No Telektro, o motorista acessa a recarga pré-paga por um QR Code no equipamento. A liberação depende da confirmação do pagamento e da resposta do carregador, o consumo medido na sessão é a base da cobrança e o valor não consumido é devolvido ao motorista.",
+          "O dono do ponto define o preço por kWh e acompanha vendas, consumo e o estado do carregador no painel. O Telektro é software de gestão: não inclui equipamento, instalação nem garantia de demanda. Confirme as condições comerciais vigentes antes de contratar."
         ]
       },
       {
@@ -171,6 +172,10 @@ export const GUIAS: Guia[] = [
         "a": "A ANEEL permite exploração comercial da recarga com preços livremente negociados. Verifique também as exigências locais e as obrigações da sua operação com profissionais responsáveis."
       },
       {
+        "q": "O que envolve a gestão de um eletroposto?",
+        "a": "Definir o preço por kWh, acompanhar recargas e consumo, receber pagamentos, monitorar a disponibilidade do carregador e avaliar o resultado do ponto. Um software de gestão de eletropostos, como o Telektro, centraliza essas tarefas em um painel e registra cada sessão."
+      },
+      {
         "q": "Um eletroposto dá lucro garantido?",
         "a": "Não. O resultado depende de demanda, preço, utilização e custos. Faça cenários e valide o ponto antes de ampliar."
       },
@@ -184,7 +189,7 @@ export const GUIAS: Guia[] = [
       "href": "/#eletroposto",
       "label": "Ver plano Eletroposto"
     },
-    "updated": "novembro de 2026"
+    "updated": "dezembro de 2026"
   },
   {
     "slug": "ocpp-1-6j-compatibilidade-carregador",
