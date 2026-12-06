@@ -1,11 +1,12 @@
 "use client";
 
 // Painel dos disjuntores Wi-Fi (carregadores/cargas sem OCPP, hoje via Tuya Cloud).
-// O cadastro testa a conexao com o dispositivo antes de salvar; testes de rele e o
-// liga/desliga manual passam pelo gateway com confirmacao.
+// O cadastro testa a conexao com o dispositivo antes de salvar. A chave liga/desliga no topo
+// alterna o rele na hora; o modo controle (padrao) mantem o rele ligado e so mede, e o modo
+// cobranca faz o gateway desligar o rele fora de sessoes pagas.
 import { useActionState, useState, useTransition } from "react";
-import { ArrowRight, PlugZap, Power, RefreshCw, Trash2 } from "lucide-react";
-import { registerBreaker, removeBreaker, setBreakerRelay, testBreakerConnection, testBreakerRelay, type BreakerState } from "@/app/breaker-actions";
+import { ArrowRight, PlugZap, RefreshCw, Trash2 } from "lucide-react";
+import { registerBreaker, removeBreaker, setBreakerBillingMode, setBreakerRelay, testBreakerConnection, type BreakerState } from "@/app/breaker-actions";
 
 export type BreakerInfo = {
   id: string;
@@ -16,6 +17,7 @@ export type BreakerInfo = {
   rated_amps: number | null;
   status: string;
   relay_on: boolean | null;
+  billing_enabled: boolean;
   last_seen_at: string | null;
   last_volts: number | null;
   last_amps: number | null;
@@ -61,6 +63,11 @@ function BreakerForm({ organizationId, chargers, siteNames }: { organizationId: 
       <option value="tuya">Tuya (nuvem) — Wi-Fi Smart Meter Pro</option>
       <option value="mqtt" disabled>MQTT / OpenBeken (em breve)</option>
     </select>
+    <label htmlFor="breaker-billing">Modo do disjuntor</label>
+    <select id="breaker-billing" name="billing_enabled" defaultValue="control">
+      <option value="control">Controle (padrão) — relé fica ligado; medição e pausa manual</option>
+      <option value="billing">Cobrança por sessão — relé só fica ligado em sessão paga</option>
+    </select>
     <label htmlFor="breaker-external-id">ID do dispositivo <span>Device ID do app Tuya</span></label>
     <input id="breaker-external-id" name="external_id" placeholder="Ex.: ebf080e8e41d843ec19myt" minLength={4} maxLength={128} required autoComplete="off"/>
     <div className="site-form-row">
@@ -75,11 +82,11 @@ function BreakerForm({ organizationId, chargers, siteNames }: { organizationId: 
 
 function BreakerCard({ organizationId, breaker, chargerLabel }: { organizationId: string; breaker: BreakerInfo; chargerLabel: string }) {
   const [feedback, setFeedback] = useState<BreakerState>({});
-  const [confirmRelayTest, setConfirmRelayTest] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [pending, startTransition] = useTransition();
   const run = (fn: () => Promise<BreakerState>) => startTransition(async () => { setFeedback(await fn()); });
   const online = breaker.status === "online";
+  const relayOn = breaker.relay_on === true;
   return <article className="management-card">
     <header className="management-card-header">
       <div>
@@ -88,24 +95,29 @@ function BreakerCard({ organizationId, breaker, chargerLabel }: { organizationId
       </div>
       <span className={`status-pill ${online ? "status-pill-online" : ""}`}>{online ? "online" : breaker.status === "error" ? "erro" : "offline"}</span>
     </header>
+    <div className="relay-switch-row">
+      <span className="relay-switch-label">
+        Relé <strong>{breaker.relay_on === null ? "desconhecido" : relayOn ? "ligado" : "desligado"}</strong>
+        <span className="relay-switch-note">{breaker.billing_enabled
+          ? "Modo cobrança: o relé só fica ligado durante sessões pagas."
+          : "Modo controle: o relé fica ligado; o Telektro mede o consumo."}</span>
+      </span>
+      <button type="button" role="switch" aria-checked={relayOn} aria-label="Ligar ou desligar o relé"
+        className={`relay-switch${relayOn ? " relay-switch-on" : ""}`}
+        disabled={pending || breaker.relay_on === null}
+        onClick={() => run(() => setBreakerRelay(organizationId, breaker.id, !relayOn))}>
+        <span className="relay-switch-thumb"/>
+      </button>
+    </div>
     <p className="management-card-subtitle">
-      Relé: {breaker.relay_on === null ? "desconhecido" : breaker.relay_on ? "ligado" : "desligado"} · {seenLabel(breaker.last_seen_at)}
+      {seenLabel(breaker.last_seen_at)}
       {reading(breaker) ? <><br/>{reading(breaker)}</> : null}
     </p>
     <div className="command-confirm-actions">
       <button type="button" className="secondary-button" disabled={pending} onClick={() => run(() => testBreakerConnection(organizationId, breaker.id))}><RefreshCw size={13}/>Testar conexão</button>
-      <button type="button" className="secondary-button" disabled={pending} onClick={() => setConfirmRelayTest(true)}><Power size={13}/>Testar relé</button>
-      <button type="button" className="secondary-button" disabled={pending} onClick={() => run(() => setBreakerRelay(organizationId, breaker.id, !breaker.relay_on))}>{breaker.relay_on ? "Desligar" : "Ligar"}</button>
+      <button type="button" className="secondary-button" disabled={pending} onClick={() => run(() => setBreakerBillingMode(organizationId, breaker.id, !breaker.billing_enabled))}>{breaker.billing_enabled ? "Voltar ao modo controle" : "Ativar cobrança"}</button>
       <button type="button" className="secondary-button" disabled={pending} onClick={() => setConfirmRemove(true)}><Trash2 size={13}/>Remover</button>
     </div>
-    {confirmRelayTest && <div className="command-confirm-backdrop"><section className="command-confirm-dialog" role="alertdialog" aria-modal="true">
-      <h2>Testar o relé?</h2>
-      <p>O disjuntor vai desligar a carga por 2 segundos e religar. Não faça isso durante uma recarga.</p>
-      <div className="command-confirm-actions">
-        <button type="button" className="secondary-button" autoFocus onClick={() => setConfirmRelayTest(false)}>Cancelar</button>
-        <button type="button" className="primary-button" disabled={pending} onClick={() => { setConfirmRelayTest(false); run(() => testBreakerRelay(organizationId, breaker.id, true)); }}>{pending ? "Testando…" : "Confirmar teste"}</button>
-      </div>
-    </section></div>}
     {confirmRemove && <div className="command-confirm-backdrop"><section className="command-confirm-dialog" role="alertdialog" aria-modal="true">
       <h2>Remover este disjuntor?</h2>
       <p>O carregador deixa de ser controlado por Wi-Fi e volta a responder só por OCPP, se aplicável.</p>

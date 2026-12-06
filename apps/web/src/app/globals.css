@@ -665,3 +665,14 @@ body:has(.auth-page) .pwa-install-button { display: none; }
 @media (max-width:560px){ .pwa-install-button { width:44px; height:44px; padding:0; justify-content:center; } .pwa-install-button span { display:none; } }
 @media (max-width:359px){ html:has(.lp) { min-width:0; } }
 @media (max-width:359px){ html:has(.lp) .pwa-install-button { right:16px; bottom:max(76px, calc(env(safe-area-inset-bottom) + 60px)); } }
+
+/* Chave liga/desliga do rele do disjuntor (estilo switch) */
+.relay-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 8px; }
+.relay-switch-label { font-size: 11px; color: #53616a; }
+.relay-switch-label strong { color: #16343c; font-weight: 600; }
+.relay-switch-note { display: block; margin-top: 3px; font-size: 10px; color: #07786f; }
+.relay-switch { position: relative; flex: 0 0 auto; width: 44px; height: 24px; border: 1px solid #cfd9dc; border-radius: 999px; padding: 0; background: #e4e9eb; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; }
+.relay-switch:disabled { opacity: 0.55; cursor: not-allowed; }
+.relay-switch-thumb { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(22 60 57 / 25%); transition: left 0.15s ease; }
+.relay-switch-on { background: var(--teal); border-color: var(--teal); }
+.relay-switch-on .relay-switch-thumb { left: 22px; }

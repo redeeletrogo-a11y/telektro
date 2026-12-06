@@ -17,6 +17,7 @@ type BreakerRow = {
   label: string | null;
   rated_amps: number | null;
   relay_on: boolean | null;
+  billing_enabled: boolean;
 };
 
 type CommandRow = {
@@ -43,6 +44,13 @@ export type BreakerRuntimeOptions = {
 };
 
 const RETRY_DELAYS_MS = [2_000, 4_000];
+
+// Modo do disjuntor: CONTROLE (padrao, billing_enabled=false) = rele fica ligado, o gateway
+// so mede o consumo e obedece ao liga/desliga manual; COBRANCA (billing_enabled=true) = rele
+// ligado sem sessao ativa e desligado pela reconciliacao (ninguem carrega sem pagar).
+export function shouldForceOff(breaker: { billing_enabled: boolean }, meter: BreakerMeter, hasSession: boolean): boolean {
+  return breaker.billing_enabled && meter.relayOn === true && meter.online && !hasSession;
+}
 
 export function createBreakerRuntime(options: BreakerRuntimeOptions) {
   const { registry, settlement } = options;
@@ -85,7 +93,7 @@ export function createBreakerRuntime(options: BreakerRuntimeOptions) {
   async function refreshBreakers(force = false): Promise<BreakerRow[]> {
     if (!force && Date.now() - breakersLoadedAt < 60_000) return breakers;
     const { data, error } = await registry.from("breakers")
-      .select("id, organization_id, charger_id, driver, external_id, label, rated_amps, relay_on");
+      .select("id, organization_id, charger_id, driver, external_id, label, rated_amps, relay_on, billing_enabled");
     if (error) { log("breaker.list_failed", { error: error.message.slice(0, 120) }); return breakers; }
     breakers = (data ?? []) as BreakerRow[];
     breakersLoadedAt = Date.now();
@@ -362,8 +370,9 @@ export function createBreakerRuntime(options: BreakerRuntimeOptions) {
         continue;
       }
       await syncChargerPresence(breaker, meter, false);
-      // Reconciliacao continua: rele ligado sem sessao ativa = desliga (cobre restart do gateway e toggles manuais).
-      if (meter.relayOn === true && meter.online) {
+      // Reconciliacao continua (SO no modo cobranca): rele ligado sem sessao ativa = desliga.
+      // No modo controle (padrao) o rele fica como esta e o loop so mede o consumo.
+      if (shouldForceOff(breaker, meter, false)) {
         log("breaker.reconcile_orphan_relay", { breakerId: breaker.id });
         if (await relayWithRetries(breaker, false)) await recordEvent(breaker.id, null, "reconcile_off", { meter });
       }
@@ -378,7 +387,8 @@ export function createBreakerRuntime(options: BreakerRuntimeOptions) {
       if (!meter) continue;
       const session = await activeSession(breaker.charger_id);
       await syncChargerPresence(breaker, meter, Boolean(session));
-      if (meter.relayOn === true && !session && meter.online) {
+      // No boot vale a mesma regra: so forca desligamento no modo cobranca.
+      if (shouldForceOff(breaker, meter, Boolean(session))) {
         log("breaker.boot_reconcile_off", { breakerId: breaker.id });
         if (await relayWithRetries(breaker, false)) await recordEvent(breaker.id, null, "reconcile_off", { boot: true, meter });
       }
@@ -388,7 +398,7 @@ export function createBreakerRuntime(options: BreakerRuntimeOptions) {
   // Chamadas do painel (endpoints HTTP internos): teste e liga/desliga manual.
   async function manualRelay(breakerId: string, turnOn: boolean): Promise<{ ok: boolean; error?: string }> {
     const { data: breaker, error } = await registry.from("breakers")
-      .select("id, organization_id, charger_id, driver, external_id, label, rated_amps, relay_on")
+      .select("id, organization_id, charger_id, driver, external_id, label, rated_amps, relay_on, billing_enabled")
       .eq("id", breakerId).maybeSingle();
     if (error || !breaker) return { ok: false, error: "breaker_not_found" };
     if (isChargerConnected((breaker as BreakerRow).charger_id)) return { ok: false, error: "charger_on_ocpp" };
