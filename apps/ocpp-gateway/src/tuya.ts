@@ -1,6 +1,6 @@
 // Driver Tuya Cloud para disjuntores Wi-Fi sem OCPP (ex.: YQ-82 / Tongou TO-Q-SY1, categoria dlq).
 // Assinatura conforme a API oficial Tuya (DC Western America, https://openapi.tuyaus.com):
-//   token:     sign = HMAC_SHA256(client_id + t, secret) em maiusculas
+//   token:     sign = HMAC_SHA256(client_id + t + METODO + "\n" + sha256(corpo) + "\n\n" + path_com_query, secret) em maiusculas
 //   chamadas:  sign = HMAC_SHA256(client_id + access_token + t + METODO + "\n" + sha256(corpo) + "\n\n" + path_com_query, secret) em maiusculas
 // O Client Secret NUNCA vai para o banco nem para o codigo: entra por env (TUYA_CLIENT_SECRET) no gateway.
 import { createHash, createHmac } from "node:crypto";
@@ -97,7 +97,8 @@ export function createTuyaCloudDriver(options: TuyaOptions): BreakerDriver {
       const stringToSign = options.clientId + token + t + method + "\n" + sha256Hex(bodyText) + "\n\n" + path;
       headers.sign = hmacUpper(stringToSign, options.clientSecret);
     } else {
-      headers.sign = hmacUpper(options.clientId + t, options.clientSecret);
+      const stringToSign = method + "\n" + sha256Hex(bodyText) + "\n\n" + path;
+      headers.sign = hmacUpper(options.clientId + t + stringToSign, options.clientSecret);
     }
     if (bodyText) headers["content-type"] = "application/json";
     const response = await doFetch(`${baseUrl}${path}`, { method, headers, body: bodyText || undefined, signal: AbortSignal.timeout(timeoutMs) });

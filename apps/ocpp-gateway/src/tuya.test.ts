@@ -62,7 +62,8 @@ describe("createTuyaCloudDriver", () => {
     await driver.readMeter("dev-1");
     const tokenCalls = calls.filter((call) => call.url.includes("/v1.0/token"));
     expect(tokenCalls).toHaveLength(1); // segunda leitura usou o cache
-    expect(tokenCalls[0].headers.sign).toBe(hmac(`${CLIENT_ID}1700000000000`));
+    const emptyHash = createHash("sha256").update("").digest("hex");
+    expect(tokenCalls[0].headers.sign).toBe(hmac(`${CLIENT_ID}1700000000000GET\n${emptyHash}\n\n/v1.0/token?grant_type=1`));
     expect(tokenCalls[0].headers.client_id).toBe(CLIENT_ID);
     expect(tokenCalls[0].headers.access_token).toBeUndefined();
   });
