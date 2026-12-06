@@ -32,7 +32,7 @@ function StopControl({ session }: { session: SessionRow }) {
   const [state, action, pending] = useActionState(residentStopCharge.bind(null, session.id), initialState);
   const formRef = useRef<HTMLFormElement>(null);
   return <form ref={formRef} action={action} className="resident-control">
-    <SwipeConfirm label="Deslize para parar a recarga" tone="stop" disabled={pending} onConfirm={() => formRef.current?.requestSubmit()}/>
+    <SwipeConfirm label="Em uso · deslize para parar" tone="stop" disabled={pending} onConfirm={() => formRef.current?.requestSubmit()}/>
     {state.error && <small className="form-error" role="alert">{state.error}</small>}{state.success && <small className="form-success" role="status">{state.success}</small>}
   </form>;
 }
