@@ -43,6 +43,12 @@ export type BreakerRuntimeOptions = {
   now?: () => number;
 };
 
+// Cadencia do poll fora de sessao: rele ligado = consumo quase em tempo real (activePollMs);
+// rele desligado = so presenca/heartbeat (idlePollMs, mais lento).
+export function idlePollIntervalMs(breaker: { relay_on: boolean | null }, idlePollMs: number, activePollMs: number): number {
+  return breaker.relay_on ? activePollMs : idlePollMs;
+}
+
 const RETRY_DELAYS_MS = [2_000, 4_000];
 
 // Modo do disjuntor: CONTROLE (padrao, billing_enabled=false) = rele fica ligado, o gateway
@@ -61,6 +67,9 @@ export function createBreakerRuntime(options: BreakerRuntimeOptions) {
   const commandPollMs = readMsEnv(env.BREAKER_COMMAND_POLL_MS, 10_000, 2_000, 120_000);
   const meterPollMs = readMsEnv(env.BREAKER_METER_POLL_MS, 30_000, 10_000, 300_000);
   const idlePollMs = readMsEnv(env.BREAKER_IDLE_POLL_MS, 60_000, 20_000, 600_000);
+  // Com o rele ligado a leitura precisa acompanhar o consumo quase em tempo real;
+  // em repouso (rele desligado) basta o poll mais lento para presenca/heartbeat.
+  const activePollMs = readMsEnv(env.BREAKER_ACTIVE_POLL_MS, 20_000, 10_000, 120_000);
   const startConfirmMs = readMsEnv(env.BREAKER_START_CONFIRM_MS, 15_000, 5_000, 60_000);
   const startMinWatts = Number(env.BREAKER_START_MIN_WATTS ?? 50);
   const zeroWatts = Number(env.BREAKER_ZERO_WATTS ?? 5);
@@ -361,7 +370,8 @@ export function createBreakerRuntime(options: BreakerRuntimeOptions) {
     for (const breaker of list) {
       if (isChargerConnected(breaker.charger_id)) continue;
       const last = lastIdleRead.get(breaker.id) ?? 0;
-      if (Date.now() - last < idlePollMs) continue;
+      const pollMs = idlePollIntervalMs(breaker, idlePollMs, activePollMs);
+      if (Date.now() - last < pollMs) continue;
       lastIdleRead.set(breaker.id, Date.now());
       if (await activeSession(breaker.charger_id)) continue; // em sessao o poll de medicao ja atualiza
       const meter = await readMeterSafe(breaker);
@@ -414,9 +424,9 @@ export function createBreakerRuntime(options: BreakerRuntimeOptions) {
       void reconcileOnBoot();
       timers.push(setInterval(() => { if (commandGate.due()) void pollCommands(); }, 1_000));
       timers.push(setInterval(() => void pollSessionMeters(), meterPollMs));
-      timers.push(setInterval(() => void pollIdleBreakers(), Math.min(idlePollMs, 30_000)));
+      timers.push(setInterval(() => void pollIdleBreakers(), Math.min(activePollMs, idlePollMs, 30_000)));
       for (const timer of timers) timer.unref();
-      log("breaker.runtime_started", { commandPollMs, meterPollMs, idlePollMs });
+      log("breaker.runtime_started", { commandPollMs, meterPollMs, idlePollMs, activePollMs });
     },
     stop() { for (const timer of timers) clearInterval(timer); },
     manualRelay,

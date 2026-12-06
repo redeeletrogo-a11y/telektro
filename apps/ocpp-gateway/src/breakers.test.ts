@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createBreakerRuntime, shouldForceOff } from "./breakers.js";
+import { createBreakerRuntime, shouldForceOff, idlePollIntervalMs } from "./breakers.js";
 import type { BreakerDriver, BreakerMeter } from "./tuya.js";
 
 const meterOn: BreakerMeter = { volts: 220, amps: 0.5, watts: 110, kwhTotal: 1.5, online: true, relayOn: true, ts: "2026-12-06T00:00:00.000Z" };
 const meterOff: BreakerMeter = { ...meterOn, watts: 0, relayOn: false };
+
+describe("idlePollIntervalMs (cadencia fora de sessao)", () => {
+  it("rele ligado usa a cadencia ativa (consumo quase em tempo real)", () => {
+    expect(idlePollIntervalMs({ relay_on: true }, 60_000, 20_000)).toBe(20_000);
+  });
+  it("rele desligado ou desconhecido usa a cadencia lenta de repouso", () => {
+    expect(idlePollIntervalMs({ relay_on: false }, 60_000, 20_000)).toBe(60_000);
+    expect(idlePollIntervalMs({ relay_on: null }, 60_000, 20_000)).toBe(60_000);
+  });
+});
 
 describe("shouldForceOff (modo controle x cobranca)", () => {
   it("modo controle (padrao): nunca forca desligamento, mesmo com rele ligado sem sessao", () => {
