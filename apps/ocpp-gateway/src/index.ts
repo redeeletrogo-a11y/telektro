@@ -22,6 +22,8 @@ import {
 } from "./protocol.js";
 import { requestTransport, transportAllowed } from "./transport.js";
 import { createSettlementRequester, createSettlementWatcher, type PendingSettlement } from "./settlement.js";
+import { createBreakerRuntime } from "./breakers.js";
+import { createBreakerDriver } from "./tuya.js";
 
 type ChargerRecord = {
   id: string;
@@ -54,6 +56,11 @@ const registry = supabaseUrl && serviceRoleKey
   ? createClient(supabaseUrl, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } })
   : null;
 const settlement = createSettlementRequester({ log: (event, data) => console.warn(JSON.stringify({ event, ...data })) });
+// Disjuntores Wi-Fi (Tuya hoje, MQTT no futuro): carregadores/cargas sem OCPP. So inicia com o registro no ar;
+// o driver em si so e criado se as envs TUYA_* estiverem configuradas (senao os comandos voltam como rejeitados).
+const breakerRuntime = registry
+  ? createBreakerRuntime({ registry, settlement, isChargerConnected: (chargerId) => chargerConnections.has(chargerId) })
+  : null;
 let pollingCommands = false;
 // Polling no Supabase: ocioso a cada 10 s (rapido, a cada 1,5 s, por 60 s depois de qualquer comando); checagem de carregador removido a cada 120 s; expiracao de comandos aceitos a cada 30 s.
 // Sem carregador conectado o poll de comandos nao roda (nao ha para quem despachar); ao conectar, o gate e acelerado.
@@ -67,10 +74,79 @@ const heartbeatPersistedAt = new Map<string, number>();
 const expireDue = createThrottle(30_000);
 let startupRecoveryComplete = false;
 
+function readJsonBody(request: IncomingMessage): Promise<Record<string, unknown> | null> {
+  return new Promise((resolve) => {
+    let body = "";
+    request.on("data", (chunk: Buffer) => {
+      body += chunk.toString("utf8");
+      if (body.length > 8192) { request.destroy(); resolve(null); }
+    });
+    request.on("end", () => {
+      try { resolve(JSON.parse(body) as Record<string, unknown>); } catch { resolve(null); }
+    });
+    request.on("error", () => resolve(null));
+  });
+}
+
+function cronSecretOk(request: IncomingMessage): boolean {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return false;
+  const header = request.headers.authorization ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  return token.length > 0 && safeEqual(token, secret);
+}
+
+function jsonResponse(response: import("node:http").ServerResponse, status: number, body: Record<string, unknown>) {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify(body));
+}
+
 const server = createServer((request, response) => {
   if (request.url === "/health") {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ status: "ok", connectedChargers: connections.size }));
+    return;
+  }
+  // Endpoints internos do painel (Disjuntores): mesma credencial CRON_SECRET da varredura.
+  if (request.method === "POST" && (request.url === "/breakers/test-connection" || request.url === "/breakers/test-relay" || request.url === "/breakers/relay")) {
+    if (!cronSecretOk(request)) { jsonResponse(response, 401, { ok: false, error: "unauthorized" }); return; }
+    void (async () => {
+      const body = await readJsonBody(request);
+      if (!body) { jsonResponse(response, 400, { ok: false, error: "invalid_json" }); return; }
+      if (request.url === "/breakers/relay") {
+        const breakerId = typeof body.breaker_id === "string" ? body.breaker_id : "";
+        const on = body.on === true;
+        if (!breakerId || body.on === undefined) { jsonResponse(response, 400, { ok: false, error: "missing_fields" }); return; }
+        if (!breakerRuntime) { jsonResponse(response, 503, { ok: false, error: "breaker_runtime_unavailable" }); return; }
+        const result = await breakerRuntime.manualRelay(breakerId, on);
+        jsonResponse(response, result.ok ? 200 : 502, result);
+        return;
+      }
+      const driverKind = typeof body.driver === "string" ? body.driver : "";
+      const externalId = typeof body.external_id === "string" ? body.external_id : "";
+      if (!driverKind || !externalId) { jsonResponse(response, 400, { ok: false, error: "missing_fields" }); return; }
+      const driver = createBreakerDriver(driverKind, process.env);
+      if (!driver) { jsonResponse(response, 400, { ok: false, error: "driver_unavailable" }); return; }
+      if (request.url === "/breakers/test-connection") {
+        try {
+          const meter = await driver.readMeter(externalId);
+          jsonResponse(response, 200, { ok: true, meter });
+        } catch (error) {
+          jsonResponse(response, 502, { ok: false, error: error instanceof Error ? error.message.slice(0, 160) : "read_failed" });
+        }
+        return;
+      }
+      // /breakers/test-relay: exige confirmacao explicita; desliga, espera 2 s e religa.
+      if (body.confirm !== true) { jsonResponse(response, 400, { ok: false, error: "confirm_required" }); return; }
+      try {
+        await driver.off(externalId);
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        await driver.on(externalId);
+        jsonResponse(response, 200, { ok: true });
+      } catch (error) {
+        jsonResponse(response, 502, { ok: false, error: error instanceof Error ? error.message.slice(0, 160) : "relay_test_failed" });
+      }
+    })().catch((error) => jsonResponse(response, 500, { ok: false, error: error instanceof Error ? error.message.slice(0, 160) : "internal_error" }));
     return;
   }
   response.writeHead(404).end();
@@ -983,6 +1059,7 @@ const watchPendingSettlements = createSettlementWatcher({
 async function startGateway() {
   await recoverInterruptedCommands();
   startupRecoveryComplete = true;
+  breakerRuntime?.start();
   setInterval(() => { void closeOrphanSessions(); }, orphanCheckMs).unref();
   if (settlement.enabled) setInterval(() => { void watchPendingSettlements(); }, settlementWatchMs).unref();
   server.listen(port, "0.0.0.0", () => console.info(JSON.stringify({ event: "gateway.started", port, healthPath: "/health", ocppPath: "/ocpp/{chargePointId}" })));

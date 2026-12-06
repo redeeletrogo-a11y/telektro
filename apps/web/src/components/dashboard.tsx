@@ -7,8 +7,9 @@ import { Outfit } from "next/font/google";
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ResidentsPanel, type Invite, type Resident, type ResidentTag } from "@/components/residents-panel";
-import { Activity, ArrowRight, Building2, Car, Check, Clock3, Copy, LayoutDashboard, MapPin, Menu, Moon, Sun, Play, PlugZap, QrCode, Receipt, RotateCcw, Square, Trash2, Users, Zap } from "lucide-react";
+import { Activity, ArrowRight, Building2, Car, Check, CircuitBoard, Clock3, Copy, LayoutDashboard, MapPin, Menu, Moon, Sun, Play, PlugZap, QrCode, Receipt, RotateCcw, Square, Trash2, Users, Zap } from "lucide-react";
 import { EletropostoPainel, type EpPoint } from "@/components/eletroposto-painel";
+import { BreakersPanel, type BreakerInfo } from "@/components/breakers-panel";
 import { EletropostoRepasse } from "@/components/eletroposto-repasse";
 import { EletropostoVendas } from "@/components/eletroposto-vendas";
 import { OrganizationCreate } from "@/components/organization-create";
@@ -193,7 +194,7 @@ function ChargerForm({ organizationId, sites, isOwner }: { organizationId: strin
 }
 
 export function Dashboard({
-  email, organizations, organization, role, accountType, trialDaysLeft, pixDueDays, epPoints = [], epTariff = null, residents, residentTags, invites, sites, chargers, removedChargers, connectors, authorizations, capacityKw, totalChargers, onlineChargers, activeSessions, sessionRows, completedSessionRows, meterReadings, commandRows, dataLoadedAt,
+  email, organizations, organization, role, accountType, trialDaysLeft, pixDueDays, epPoints = [], epTariff = null, residents, residentTags, invites, sites, chargers, removedChargers, connectors, authorizations, breakers = [], capacityKw, totalChargers, onlineChargers, activeSessions, sessionRows, completedSessionRows, meterReadings, commandRows, dataLoadedAt,
 }: {
   email: string;
   organizations: Organization[];
@@ -212,6 +213,7 @@ export function Dashboard({
   removedChargers: Charger[];
   connectors: ConnectorInfo[];
   authorizations: ChargerAuthorization[];
+  breakers?: BreakerInfo[];
   capacityKw: number;
   totalChargers: number;
   onlineChargers: number;
@@ -254,8 +256,9 @@ export function Dashboard({
   const mobileQr = { name: "QR e placas", label: "QR", icon: <QrCode/> };
   const mobileRepasse = { name: "Repasses", label: "Repasses", icon: <Receipt/> };
   const mobileVendas = { name: "Vendas", label: "Vendas", icon: <Receipt/> };
+  const mobileBreakers = { name: "Disjuntores", label: "Disjunt.", icon: <CircuitBoard/> };
   const mobilePrimary = isCondoManager ? [mobileHome, mobileChargers, mobileSessions, mobileResidents] : accountType === "eletroposto" ? [mobileHome, mobileQr, mobileVendas, mobileChargers] : [mobileHome, mobileSites, mobileChargers, mobileSessions];
-  const mobileMore = isCondoManager ? [mobileSites, mobileEnergy] : accountType === "eletroposto" ? [...(canManageSites ? [mobileRepasse] : []), mobileSessions, mobileSites, mobileEnergy] : [mobileEnergy];
+  const mobileMore = isCondoManager ? [mobileBreakers, mobileSites, mobileEnergy] : accountType === "eletroposto" ? [...(canManageSites ? [mobileRepasse] : []), mobileBreakers, mobileSessions, mobileSites, mobileEnergy] : [mobileBreakers, mobileEnergy];
   const moreActive = mobileMore.some((item) => item.name === activeNav);
   const canManageChargers = role === "owner" || role === "admin" || role === "technician";
   const canControlChargers = role === "owner" || role === "admin" || role === "operator" || role === "technician";
@@ -282,6 +285,7 @@ export function Dashboard({
         {accountType === "eletroposto" && canManageSites && <button className={`nav-item ${activeNav === "Vendas" ? "active" : ""}`} onClick={() => setActiveNav("Vendas")}><Receipt size={16}/>Vendas</button>}
         <button className={`nav-item ${activeNav === "Locais" ? "active" : ""}`} onClick={() => setActiveNav("Locais")}><MapPin size={16}/>Locais<span className="nav-count">{sites.length}</span></button>
         <button className={`nav-item ${activeNav === "Carregadores" ? "active" : ""}`} onClick={() => setActiveNav("Carregadores")}><PlugZap size={16}/>Carregadores<span className="nav-count">{chargers.length}</span></button>
+        {canManageChargers && <button className={`nav-item ${activeNav === "Disjuntores" ? "active" : ""}`} onClick={() => setActiveNav("Disjuntores")}><CircuitBoard size={16}/>Disjuntores<span className="nav-count">{breakers.length}</span></button>}
         <button className={`nav-item ${activeNav === "Sessões" ? "active" : ""}`} onClick={() => setActiveNav("Sessões")}><Activity size={16}/>Sessões<span className="nav-count">{activeSessions}</span></button>
         <button className={`nav-item ${activeNav === "Energia" ? "active" : ""}`} onClick={() => setActiveNav("Energia")}><Zap size={16}/>Energia</button>
         {accountType === "condominio" && canManageSites ? <button className={`nav-item ${activeNav === "Moradores" ? "active" : ""}`} onClick={() => setActiveNav("Moradores")}><Users size={16}/>Moradores<span className="nav-count">{residents.length}</span></button> : <button className="nav-item nav-item-disabled" disabled title="Disponível em uma próxima etapa"><Users size={16}/>Usuários</button>}
@@ -323,6 +327,7 @@ export function Dashboard({
         </> : activeNav === "QR e placas" ? <EletropostoPainel organizationId={organization.id} chargers={chargers.map((charger) => ({ id: charger.id, charge_point_id: charger.charge_point_id, site_id: charger.site_id, model: charger.model, online: charger.online, connector_count: charger.connector_count }))} points={epPoints} tariffPrice={epTariff} canManage={canManageSites}/>
         : activeNav === "Repasses" ? <EletropostoRepasse organizationId={organization.id}/>
         : activeNav === "Vendas" ? <EletropostoVendas organizationId={organization.id} sites={sites} chargers={chargers} removedChargers={removedChargers}/>
+        : activeNav === "Disjuntores" ? <BreakersPanel organizationId={organization.id} breakers={breakers} chargers={chargers.map((charger) => ({ id: charger.id, charge_point_id: charger.charge_point_id, model: charger.model, site_id: charger.site_id }))} sites={sites.map((site) => ({ id: site.id, name: site.name }))}/>
         : activeNav === "Moradores" ? <ResidentsPanel organizationId={organization.id} residents={residents} invites={invites} tags={residentTags} residentLimit={organization.resident_limit ?? null}/> : activeNav === "Energia" ? <SiteDemand sites={sites} chargers={chargers} sessions={sessionRows} meterReadings={meterReadings} now={clockNow} expanded/> : activeNav === "Locais" ? <div className="site-management">
           <section className="panel site-list-panel"><div className="panel-heading"><div><h2 className="panel-title">Locais cadastrados</h2><div className="panel-kicker">{sites.length} local(is) em {organization.name}</div></div><MapPin size={17}/></div><SiteList sites={sites}/></section>
           {canManageSites ? <section className="panel site-create-panel"><div className="panel-heading"><div><h2 className="panel-title">Adicionar local</h2><div className="panel-kicker">Cadastre os dados elétricos e de localização.</div></div></div><SiteForm organizationId={organization.id}/></section> : <section className="panel site-create-panel"><h2 className="panel-title">Cadastro restrito</h2><p className="panel-kicker">Peça a um owner ou admin para cadastrar locais nesta organização.</p></section>}
