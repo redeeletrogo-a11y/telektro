@@ -24,6 +24,7 @@ import { requestTransport, transportAllowed } from "./transport.js";
 import { createSettlementRequester, createSettlementWatcher, type PendingSettlement } from "./settlement.js";
 import { createBreakerRuntime } from "./breakers.js";
 import { createBreakerDriver } from "./tuya.js";
+import { canStart, gateStartByCapacity } from "./capacity.js";
 
 type ChargerRecord = {
   id: string;
@@ -392,6 +393,16 @@ async function persistCall(charger: ChargerRecord | null, action: string, payloa
       return { transactionId: 0, idTagInfo: { status: "ConcurrentTx" } };
     }
 
+    // Gestao de carga: local no limite de potencia recusa partida direta (RFID).
+    // OCPP 1.6 nao tem "aguarde": quem tem app pede partida remota e entra na fila;
+    // o walk-up tenta de novo quando sobrar vaga. (Limitacao por conector ocupado
+    // continua sendo ConcurrentTx acima.)
+    const capacity = await canStart(registry, { siteId: charger.site_id, chargerId: charger.id, connectorId: parsed.connectorId });
+    if (!capacity.ok) {
+      await setLastOcppError(charger, `StartTransaction rejected: site at capacity (${Math.round(capacity.loadW)}W + ${Math.round(capacity.neededW)}W > ${Math.round(capacity.limitW ?? 0)}W)`);
+      return { transactionId: 0, idTagInfo: { status: "Blocked" } };
+    }
+
     const transactionId = await nextTransactionId(charger.id);
     const { error } = await registry.from("sessions").insert({
       organization_id: charger.organization_id,
@@ -728,6 +739,21 @@ async function dispatchCommand(command: { id: string; charger_id: string; action
       await failPendingCommand(command.id, { error: "invalid_charging_profile" });
       return;
     }
+  }
+
+  if (command.action === "RemoteStartTransaction") {
+    // Portao de capacidade do local: se nao couber no limite (sites.max_power_kw),
+    // o comando segue pending na fila (charge_queue) e este loop reavalia no proximo
+    // ciclo; quando sobrar potencia, segue o envio normal ao carregador.
+    const connectorId = typeof command.payload.connectorId === "number" ? command.payload.connectorId : 1;
+    const gate = await gateStartByCapacity(registry, {
+      organizationId: currentCharger.organization_id,
+      siteId: currentCharger.site_id,
+      chargerId: currentCharger.id,
+      connectorId,
+      commandId: command.id,
+    });
+    if (gate.result === "queued") return;
   }
 
   const messageId = randomUUID();
