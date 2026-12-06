@@ -13,11 +13,12 @@ import { BreakersPanel, type BreakerInfo } from "@/components/breakers-panel";
 import { EletropostoRepasse } from "@/components/eletroposto-repasse";
 import { EletropostoVendas } from "@/components/eletroposto-vendas";
 import { OrganizationCreate } from "@/components/organization-create";
-import { createSite, getChargerClaim, registerCharger, setChargerInsecureWs, registerRfidAuthorization, removeCharger, requestChargingLimit, requestGetConfiguration, requestRemoteStart, requestRemoteStop, restoreCharger, rotateChargerClaim, rotateChargerCredential, revokeChargerClaim, revokeRfidAuthorization, signOut, type FormState } from "@/app/workspace-actions";
+import { createSite, getChargerClaim, registerCharger, setChargerInsecureWs, registerRfidAuthorization, removeCharger, requestChargingLimit, requestGetConfiguration, requestRemoteStart, requestRemoteStop, restoreCharger, rotateChargerClaim, rotateChargerCredential, revokeChargerClaim, revokeRfidAuthorization, signOut, updateSitePower, type FormState } from "@/app/workspace-actions";
 import QRCode from "qrcode";
 
 type Organization = { id: string; name: string; slug: string; account_type?: string; resident_limit?: number | null };
 type Site = { id: string; name: string; address: string | null; timezone: string; max_power_kw: number | null };
+type QueueEntry = { id: string; site_id: string; charger_id: string; connector_id: number | null; needed_w: number | null; created_at: string };
 type Charger = { allow_insecure_ws?: boolean; last_transport?: "wss" | "ws" | null; id: string; site_id: string; charge_point_id: string; vendor: string | null; model: string | null; firmware: string | null; model_code: string | null; serial_number: string | null; connector_type: string | null; connector_count: number | null; installation_power_kw: number | null; ocpp_version: string | null; technical_specs: Record<string, unknown>; capabilities: Record<string, unknown>; max_power_kw: number | null; status: string; online: boolean; last_heartbeat_at: string | null; last_boot_at: string | null; last_status_notification_at: string | null; last_transaction_at: string | null; last_transaction_id: number | null; last_ocpp_error: string | null; removed_at: string | null; removed_by: string | null };
 type ConnectorInfo = { id: string; organization_id: string; charger_id: string; connector_id: number; status: string; updated_at: string };
 type ChargerAuthorization = { id: string; charger_id: string; id_tag_hash: string; authorization_type: string; enabled: boolean; created_at: string };
@@ -194,7 +195,7 @@ function ChargerForm({ organizationId, sites, isOwner }: { organizationId: strin
 }
 
 export function Dashboard({
-  email, organizations, organization, role, accountType, trialDaysLeft, pixDueDays, epPoints = [], epTariff = null, residents, residentTags, invites, sites, chargers, removedChargers, connectors, authorizations, breakers = [], capacityKw, totalChargers, onlineChargers, activeSessions, sessionRows, completedSessionRows, meterReadings, commandRows, dataLoadedAt,
+  email, organizations, organization, role, accountType, trialDaysLeft, pixDueDays, epPoints = [], epTariff = null, residents, residentTags, invites, sites, chargers, removedChargers, connectors, authorizations, breakers = [], capacityKw, totalChargers, onlineChargers, activeSessions, sessionRows, completedSessionRows, meterReadings, commandRows, queueEntries = [], dataLoadedAt,
 }: {
   email: string;
   organizations: Organization[];
@@ -222,6 +223,7 @@ export function Dashboard({
   completedSessionRows: CompletedSession[];
   meterReadings: MeterReading[];
   commandRows: CommandRecord[];
+  queueEntries?: QueueEntry[];
   dataLoadedAt: string;
 }) {
   const router = useRouter();
@@ -322,20 +324,20 @@ export function Dashboard({
           <div className="workspace-stats" aria-label="Resumo da organização">
             {stats.filter((item) => item.label !== "Limite dos locais").map(({ label, value, detail, icon: Icon }) => <article className="panel workspace-stat" key={label}><div className="workspace-stat-top"><span>{label}</span><Icon size={16}/></div><strong>{value}</strong><small>{detail}</small></article>)}
           </div>
-          <SiteDemand sites={sites} chargers={chargers} sessions={sessionRows} meterReadings={meterReadings} now={clockNow}/>
+          <SiteDemand sites={sites} chargers={chargers} sessions={sessionRows} meterReadings={meterReadings} queueEntries={queueEntries} now={clockNow}/>
           <section className="charge-hero">{liveBadge}<h2>{totalChargers ? "Carregadores cadastrados" : sites.length ? "Cadastre um carregador para conectar" : "Cadastre um local antes de conectar carregadores"}</h2><p>{totalChargers ? `${totalChargers} carregador(es) cadastrado(s); ${onlineChargers} online no último estado recebido do gateway.` : sites.length ? `${sites.length} local(is) já cadastrado(s). Agora você pode provisionar um carregador OCPP 1.6J.` : "Os locais guardam endereço, fuso horário e limite elétrico. Depois deles, você poderá cadastrar e provisionar carregadores OCPP 1.6J."}</p><button className="primary-button" onClick={() => setActiveNav(sites.length ? "Carregadores" : "Locais")}>{sites.length ? "Cadastrar carregador" : "Cadastrar primeiro local"}<ArrowRight size={14}/></button></section>
           <div className="section-row"><div><h2 className="section-title">Locais da organização</h2><p className="section-subtitle">Capacidade e localização configuradas para esta operação.</p></div><button className="link-button" onClick={() => setActiveNav("Locais")}>Ver locais <ArrowRight size={13}/></button></div>
-          <SiteList sites={sites}/>
+          <SiteList sites={sites} canManage={canManageSites} organizationId={organization.id}/>
         </> : activeNav === "QR e placas" ? <EletropostoPainel organizationId={organization.id} chargers={chargers.map((charger) => ({ id: charger.id, charge_point_id: charger.charge_point_id, site_id: charger.site_id, model: charger.model, online: charger.online, connector_count: charger.connector_count }))} points={epPoints} tariffPrice={epTariff} canManage={canManageSites}/>
         : activeNav === "Repasses" ? <EletropostoRepasse organizationId={organization.id}/>
         : activeNav === "Vendas" ? <EletropostoVendas organizationId={organization.id} sites={sites} chargers={chargers} removedChargers={removedChargers}/>
         : activeNav === "Disjuntores" ? <BreakersPanel organizationId={organization.id} breakers={breakers} chargers={chargers.map((charger) => ({ id: charger.id, charge_point_id: charger.charge_point_id, model: charger.model, site_id: charger.site_id }))} sites={sites.map((site) => ({ id: site.id, name: site.name }))}/>
-        : activeNav === "Moradores" ? <ResidentsPanel organizationId={organization.id} residents={residents} invites={invites} tags={residentTags} residentLimit={organization.resident_limit ?? null}/> : activeNav === "Energia" ? <SiteDemand sites={sites} chargers={chargers} sessions={sessionRows} meterReadings={meterReadings} now={clockNow} expanded/> : activeNav === "Locais" ? <div className="site-management">
-          <section className="panel site-list-panel"><div className="panel-heading"><div><h2 className="panel-title">Locais cadastrados</h2><div className="panel-kicker">{sites.length} local(is) em {organization.name}</div></div><MapPin size={17}/></div><SiteList sites={sites}/></section>
+        : activeNav === "Moradores" ? <ResidentsPanel organizationId={organization.id} residents={residents} invites={invites} tags={residentTags} residentLimit={organization.resident_limit ?? null}/> : activeNav === "Energia" ? <SiteDemand sites={sites} chargers={chargers} sessions={sessionRows} meterReadings={meterReadings} queueEntries={queueEntries} now={clockNow} expanded/> : activeNav === "Locais" ? <div className="site-management">
+          <section className="panel site-list-panel"><div className="panel-heading"><div><h2 className="panel-title">Locais cadastrados</h2><div className="panel-kicker">{sites.length} local(is) em {organization.name}</div></div><MapPin size={17}/></div><SiteList sites={sites} canManage={canManageSites} organizationId={organization.id}/></section>
           {canManageSites ? <section className="panel site-create-panel"><div className="panel-heading"><div><h2 className="panel-title">Adicionar local</h2><div className="panel-kicker">Cadastre os dados elétricos e de localização.</div></div></div><SiteForm organizationId={organization.id}/></section> : <section className="panel site-create-panel"><h2 className="panel-title">Cadastro restrito</h2><p className="panel-kicker">Peça a um owner ou admin para cadastrar locais nesta organização.</p></section>}
         </div> : activeNav === "Carregadores" ? <div className="site-management charger-management">
           <section className="charge-hero charge-banner">{liveBadge}<h2>{onlineChargers ? `${onlineChargers} carregador(es) online` : "Pronto para carregar"}</h2><p>{activeSessions ? `${activeSessions} recarga(s) em andamento` : "Toque em iniciar no carregador desejado."}</p></section>
-          <section className="panel site-list-panel"><div className="panel-heading"><div><h2 className="panel-title">Carregadores cadastrados</h2><div className="panel-kicker">{chargers.length} equipamento(s) ativos nesta organização</div></div><PlugZap size={17}/></div><ChargerList chargers={chargers} removedChargers={removedChargers} connectors={connectors} authorizations={authorizations} siteNames={siteNames} organizationId={organization.id} canControl={canControlChargers} canManage={canManageChargers} isOwner={role === "owner"} activeSessionChargerIds={new Set(sessionRows.map((session) => session.charger_id))} now={clockNow}/></section>
+          <section className="panel site-list-panel"><div className="panel-heading"><div><h2 className="panel-title">Carregadores cadastrados</h2><div className="panel-kicker">{chargers.length} equipamento(s) ativos nesta organização</div></div><PlugZap size={17}/></div><ChargerList chargers={chargers} removedChargers={removedChargers} connectors={connectors} authorizations={authorizations} siteNames={siteNames} organizationId={organization.id} canControl={canControlChargers} canManage={canManageChargers} isOwner={role === "owner"} activeSessionChargerIds={new Set(sessionRows.map((session) => session.charger_id))} sessionRows={sessionRows} meterReadings={meterReadings} breakers={breakers} completedSessionRows={completedSessionRows} now={clockNow}/></section>
           {canManageChargers ? <section className="panel site-create-panel"><div className="panel-heading"><div><h2 className="panel-title">Provisionar carregador</h2><div className="panel-kicker">Crie uma credencial individual para autenticação OCPP.</div></div></div><ChargerForm organizationId={organization.id} sites={sites} isOwner={role === "owner"}/></section> : <section className="panel site-create-panel"><h2 className="panel-title">Cadastro restrito</h2><p className="panel-kicker">Peça a um owner, admin ou technician para cadastrar carregadores.</p></section>}
         </div> : <SessionList sessions={sessionRows} completedSessions={completedSessionRows} meterReadings={meterReadings} chargers={[...chargers, ...removedChargers]} siteNames={siteNames} now={clockNow}
           organizationId={organization.id} canControl={canControlChargers} commands={commandRows}/>}
@@ -355,11 +357,12 @@ export function Dashboard({
   </div>;
 }
 
-function SiteDemand({ sites, chargers, sessions, meterReadings, now, expanded = false }: {
+function SiteDemand({ sites, chargers, sessions, meterReadings, queueEntries = [], now, expanded = false }: {
   sites: Site[];
   chargers: Charger[];
   sessions: ActiveSession[];
   meterReadings: MeterReading[];
+  queueEntries?: QueueEntry[];
   now: number;
   expanded?: boolean;
 }) {
@@ -408,15 +411,39 @@ function SiteDemand({ sites, chargers, sessions, meterReadings, now, expanded = 
         <div className="demand-row-top"><div><strong>{site.name}</strong><span>{siteSessions.length} recarga(s) ativa(s) · {measuredCount}/{siteSessions.length} com medição recente</span></div><div className="demand-reading"><strong>{shownKw} kW</strong><span>{limitKw ? `limite ${limitKw.toLocaleString("pt-BR")} kW` : "limite não configurado"}</span></div></div>
         {limitKw !== null && limitKw > 0 && <div className="demand-meter" role="meter" aria-label={`Potência medida em relação ao limite configurado em ${site.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, percent ?? 0))}><span className={state} style={{ width: `${Math.min(100, Math.max(0, percent ?? 0))}%` }}/></div>}
         <div className={`demand-status ${state}`}><i className="status-dot"/>{status}{percent !== null && <span>{percent.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</span>}{newestAt > 0 && <small>Leitura {new Date(newestAt).toLocaleTimeString("pt-BR")}</small>}</div>
+        {(queueEntries.filter((entry) => entry.site_id === site.id)).length > 0 && <div className="demand-queue">
+          <strong>Fila automática · começa sozinho quando sobrar capacidade</strong>
+          {queueEntries.filter((entry) => entry.site_id === site.id).map((entry, position) => <span key={entry.id}>
+            {position + 1}º · {chargerById.get(entry.charger_id)?.charge_point_id ?? "Carregador"}{entry.connector_id ? ` · conector ${entry.connector_id}` : ""}
+            {entry.needed_w ? ` · ${(Number(entry.needed_w) / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kW` : ""}
+            {" · aguardando desde "}{new Date(entry.created_at).toLocaleTimeString("pt-BR")}
+          </span>)}
+        </div>}
       </article>;
     })}</div>}
-    <p className="demand-disclaimer">Este total soma somente a potência reportada pelos carregadores. Ele não mede outras cargas do imóvel e não substitui um medidor geral; limites e alertas são informativos e ainda não fazem balanceamento automático.</p>
+    <p className="demand-disclaimer">Este total soma somente a potência reportada pelos carregadores. Ele não mede outras cargas do imóvel e não substitui um medidor geral. Nos locais com limite definido, recargas novas entram na fila automática e começam sozinhas quando sobra capacidade.</p>
   </section>;
 }
 
-function SiteList({ sites }: { sites: Site[] }) {
+function SitePowerEditor({ organizationId, site }: { organizationId: string; site: Site }) {
+  const [state, action, pending] = useActionState(updateSitePower.bind(null, organizationId, site.id), initialState);
+  return <details className="charger-more site-power-editor"><summary>Editar capacidade</summary>
+    <form action={action} className="site-power-form">
+      <label htmlFor={`site-power-edit-${site.id}`}>Limite de potência <span>kW · vazio = sem limite (sem fila)</span></label>
+      <div className="site-power-row">
+        <input id={`site-power-edit-${site.id}`} name="max_power_kw" type="number" min="0.001" step="0.001" defaultValue={site.max_power_kw ?? ""} placeholder="Ex.: 60"/>
+        <button className="secondary-button" disabled={pending}>{pending ? "Salvando…" : "Salvar"}</button>
+      </div>
+      <small>Com limite definido, recargas que passarem do teto entram na fila automática e começam sozinhas quando sobra capacidade.</small>
+      {state.error && <p className="form-error" role="alert">{state.error}</p>}
+      {state.success && <p className="form-success" role="status">{state.success}</p>}
+    </form>
+  </details>;
+}
+
+function SiteList({ sites, canManage = false, organizationId = "" }: { sites: Site[]; canManage?: boolean; organizationId?: string }) {
   if (!sites.length) return <div className="site-empty"><MapPin size={17}/><strong>Nenhum local cadastrado</strong><span>Adicione um local para começar a organizar sua infraestrutura.</span></div>;
-  return <div className="site-list">{sites.map((site) => <article className="panel site-row" key={site.id}><div className="site-row-icon"><MapPin size={16}/></div><div className="site-row-main"><strong>{site.name}</strong><span>{site.address || "Endereço não informado"}</span></div><div className="site-row-meta"><span>Capacidade</span><strong>{site.max_power_kw ? `${Number(site.max_power_kw).toLocaleString("pt-BR")} kW` : "Não definida"}</strong></div><div className="site-row-meta"><span>Fuso horário</span><strong>{site.timezone}</strong></div></article>)}</div>;
+  return <div className="site-list">{sites.map((site) => <article className="panel site-row" key={site.id}><div className="site-row-icon"><MapPin size={16}/></div><div className="site-row-main"><strong>{site.name}</strong><span>{site.address || "Endereço não informado"}</span></div><div className="site-row-meta"><span>Capacidade</span><strong>{site.max_power_kw ? `${Number(site.max_power_kw).toLocaleString("pt-BR")} kW` : "Não definida"}</strong></div><div className="site-row-meta"><span>Fuso horário</span><strong>{site.timezone}</strong></div>{canManage && <SitePowerEditor organizationId={organizationId} site={site}/>}</article>)}</div>;
 }
 
 function ChargerWsControl({ charger, organizationId }: { charger: Charger; organizationId: string }) {
@@ -435,7 +462,7 @@ function ChargerWsControl({ charger, organizationId }: { charger: Charger; organ
   </div>;
 }
 
-function ChargerList({ chargers, removedChargers, connectors, authorizations, siteNames, organizationId, canControl, canManage, isOwner, activeSessionChargerIds, now }: { chargers: Charger[]; removedChargers: Charger[]; connectors: ConnectorInfo[]; authorizations: ChargerAuthorization[]; siteNames: Map<string, string>; organizationId: string; canControl: boolean; canManage: boolean; isOwner: boolean; activeSessionChargerIds: Set<string>; now: number }) {
+function ChargerList({ chargers, removedChargers, connectors, authorizations, siteNames, organizationId, canControl, canManage, isOwner, activeSessionChargerIds, sessionRows = [], meterReadings = [], breakers = [], completedSessionRows = [], now }: { chargers: Charger[]; removedChargers: Charger[]; connectors: ConnectorInfo[]; authorizations: ChargerAuthorization[]; siteNames: Map<string, string>; organizationId: string; canControl: boolean; canManage: boolean; isOwner: boolean; activeSessionChargerIds: Set<string>; sessionRows?: ActiveSession[]; meterReadings?: MeterReading[]; breakers?: BreakerInfo[]; completedSessionRows?: CompletedSession[]; now: number }) {
   const [showRemoved, setShowRemoved] = useState(false);
   return <><div className="charger-tabs" role="tablist" aria-label="Situação dos carregadores">
     <button type="button" role="tab" aria-selected={!showRemoved} className={!showRemoved ? "active" : ""} onClick={() => setShowRemoved(false)}>Ativos <span>{chargers.length}</span></button>
@@ -456,12 +483,34 @@ function ChargerList({ chargers, removedChargers, connectors, authorizations, si
     const remoteStart = capabilityLabel(charger.capabilities?.remoteStart);
     const remoteStop = capabilityLabel(charger.capabilities?.remoteStop);
     const rfidCapability = capabilityLabel(charger.capabilities?.rfid);
+    // Consumo ao vivo: potencia medida da sessao ativa (OCPP) ou leitura do disjuntor.
+    const liveSession = sessionRows.find((session) => session.charger_id === charger.id) ?? null;
+    const chargerBreaker = breakers.find((breaker) => breaker.charger_id === charger.id) ?? null;
+    const latestPower = liveSession ? meterReadings.find((reading) => reading.session_id === liveSession.id && reading.measurand === "Power.Active.Import") : null;
+    let liveKw: number | null = null;
+    if (latestPower && now - new Date(latestPower.sampled_at).getTime() <= 5 * 60_000) {
+      const unit = latestPower.unit?.toLowerCase();
+      if (unit === "w" || unit === "kw") liveKw = Number(latestPower.value) * (unit === "w" ? 0.001 : 1);
+    }
+    if (liveKw === null && chargerBreaker?.last_watts !== null && chargerBreaker?.last_watts !== undefined) {
+      const seenAt = chargerBreaker.last_seen_at ? new Date(chargerBreaker.last_seen_at).getTime() : 0;
+      if (now - seenAt <= 5 * 60_000 && (liveSession || chargerBreaker.relay_on)) liveKw = Number(chargerBreaker.last_watts) / 1000;
+    }
+    const latestEnergy = liveSession ? meterReadings.find((reading) => reading.session_id === liveSession.id && reading.measurand === "Energy.Active.Import.Register") : null;
+    const kwhSoFar = latestEnergy && liveSession?.start_meter_wh !== null && liveSession?.start_meter_wh !== undefined
+      ? Math.max(0, (Number(latestEnergy.value) - Number(liveSession.start_meter_wh)) / 1000) : null;
+    const chargerHistory = completedSessionRows
+      .filter((session) => session.charger_id === charger.id && session.start_meter_wh !== null && session.end_meter_wh !== null)
+      .slice(0, 5);
+    const kwLabel = liveKw !== null ? liveKw.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) : null;
     const remoteAuthorization = charger.capabilities?.authorizeRemoteTxRequests as { state?: string; value?: string | null } | undefined;
     const smartCharging = charger.capabilities?.smartCharging as { state?: string; value?: string | null } | undefined;
     return <article className="panel site-row charger-row" key={charger.id}>
       <div className="site-row-icon"><PlugZap size={16}/></div>
       <div className="site-row-main"><strong>{charger.charge_point_id}</strong><span>{siteNames.get(charger.site_id) ?? "Local indisponível"}</span></div>
       <span className={`status-badge ${charger.online ? "active" : "available"}`}><i className="status-dot"/>{charger.online ? charger.status : "Offline"}</span>
+      {liveSession && <span className="status-badge active"><i className="status-dot"/>Em uso{kwLabel ? ` · ${kwLabel} kW` : ""}</span>}
+      {!liveSession && liveKw !== null && liveKw > 0.05 && <span className="status-badge attention"><i className="status-dot"/>{kwLabel} kW sem sessão</span>}
       {compatibilityPending && <span className="status-badge attention">Protocolo ainda não suportado</span>}
       {canControl && <ChargerControl charger={charger} connectors={chargerConnectors} organizationId={organizationId}/>}
       {isOwner && <div className="charger-quick-credential"><strong>Credencial do carregador</strong><ChargerCredentialControl charger={charger} organizationId={organizationId}/><small id={`charger-credential-warning-${charger.id}`}>Ao confirmar, a senha atual deixa de funcionar e o carregador desconecta.</small></div>}
@@ -469,6 +518,13 @@ function ChargerList({ chargers, removedChargers, connectors, authorizations, si
       {isOwner && <ChargerWsControl charger={charger} organizationId={organizationId}/>}
       {isOwner && <div className="charger-quick-credential"><strong>QR de provisionamento</strong><ChargerClaimControl charger={charger} organizationId={organizationId}/><small>Quem escanear o QR e confirmar passa a ser o dono do carregador no Telektro. Gere o QR só na hora da entrega.</small></div>}
       <details className="charger-more"><summary>Detalhes e configuração</summary>
+      {liveSession && <div className="charger-diagnostics"><strong>Recarga em andamento</strong>
+        <span>Início: {liveSession.started_at ? new Date(liveSession.started_at).toLocaleString("pt-BR") : "não informado"}{liveSession.connector_id ? ` · conector ${liveSession.connector_id}` : ""}{liveSession.authorization_type ? ` · ${liveSession.authorization_type}` : ""}</span>
+        <span>{kwhSoFar !== null ? `${kwhSoFar.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} kWh carregados até agora` : "Energia carregada ainda não reportada"}{kwLabel ? ` · ${kwLabel} kW agora` : ""}</span>
+      </div>}
+      {chargerHistory.length > 0 && <div className="charger-diagnostics"><strong>Histórico recente</strong>
+        {chargerHistory.map((session) => <span key={session.id}>{session.ended_at ? new Date(session.ended_at).toLocaleString("pt-BR") : "—"} · {((Number(session.end_meter_wh) - Number(session.start_meter_wh)) / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} kWh</span>)}
+      </div>}
       {profileDetails && <small className="charger-profile-details">{[charger.vendor, charger.model].filter(Boolean).join(" · ")}{[charger.vendor, charger.model].filter(Boolean).length ? " · " : ""}{profileDetails}</small>}
       <div className="site-row-meta"><span>Potência máx. do modelo</span><strong>{charger.max_power_kw ? `${Number(charger.max_power_kw).toLocaleString("pt-BR")} kW` : "Não definida"}</strong></div>
       <div className="site-row-meta"><span>Limite da instalação</span><strong>{charger.installation_power_kw ? `${Number(charger.installation_power_kw).toLocaleString("pt-BR")} kW` : "Não informado"}</strong></div>

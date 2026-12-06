@@ -29,6 +29,7 @@ type ActiveSession = { id: string; charger_id: string; connector_id: number | nu
 type CompletedSession = ActiveSession & { ended_at: string | null; end_meter_wh: number | null };
 type MeterReading = { session_id: string | null; measurand: string; value: number; unit: string | null; sampled_at: string; requires_review: boolean; review_reason: string | null };
 type CommandRecord = { id: string; charger_id: string; action: string; status: string; requested_at: string; completed_at: string | null; result: Record<string, unknown> | null };
+type QueueEntry = { id: string; site_id: string; charger_id: string; connector_id: number | null; needed_w: number | null; created_at: string };
 
 function SetupMessage({ title, message }: { title: string; message: string }) {
   return <main className="login-page"><section className="login-card"><div className="login-brand"><span className="brand-mark">T</span><span>TELEKTRO</span></div><p className="eyebrow">CONFIGURAÇÃO</p><h1>{title}</h1><p className="login-description">{message}</p></section></main>;
@@ -147,6 +148,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
     .eq("organization_id", activeOrganization.id).order("created_at", { ascending: false });
   if (!breakerError) breakers = (breakerRows ?? []) as BreakerInfo[];
 
+  // Fila de gestao de carga: leitura tolerante — se a migration 202612060037 ainda
+  // nao foi aplicada, a fila aparece vazia em vez de quebrar o dashboard.
+  let queueEntries: QueueEntry[] = [];
+  const { data: queueRows, error: queueError } = await supabase.from("charge_queue")
+    .select("id, site_id, charger_id, connector_id, needed_w, created_at")
+    .eq("organization_id", activeOrganization.id).eq("status", "waiting").order("created_at", { ascending: true });
+  if (!queueError) queueEntries = (queueRows ?? []) as QueueEntry[];
+
   let epPoints: EpPoint[] = [];
   let epTariff: number | null = null;
   if (activeOrganization.account_type === "eletroposto" && activeMembership) {
@@ -162,5 +171,5 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
   return <Dashboard email={user.email ?? ""} organizations={availableOrganizations} organization={activeOrganization}
     role={activeMembership?.role ?? "viewer"} accountType={activeOrganization.account_type} trialDaysLeft={trialDaysLeft(activeOrganization)} pixDueDays={activeOrganization.account_type === "residencial" ? null : pixDueDays(activeOrganization)} epPoints={epPoints} epTariff={epTariff} residents={residents} residentTags={residentTags} invites={invites} sites={sites} chargers={chargers} removedChargers={removedChargers} connectors={connectors} authorizations={authorizations} breakers={breakers} capacityKw={capacityKw}
     totalChargers={chargersResult.count ?? 0} onlineChargers={onlineResult.count ?? 0} activeSessions={activeSessions.length}
-    sessionRows={activeSessions} completedSessionRows={completedSessions} meterReadings={meterReadings} commandRows={commandRows} dataLoadedAt={new Date().toISOString()}/>;
+    sessionRows={activeSessions} completedSessionRows={completedSessions} meterReadings={meterReadings} commandRows={commandRows} queueEntries={queueEntries} dataLoadedAt={new Date().toISOString()}/>;
 }
