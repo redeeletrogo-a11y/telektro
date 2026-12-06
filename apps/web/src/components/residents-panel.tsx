@@ -5,11 +5,12 @@ import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { Copy, Trash2, UserPlus } from "lucide-react";
 import { registerResidentTag, revokeResidentTag } from "@/app/condo-actions";
-import { createResidentInvite, removeResident, revokeResidentInvite } from "@/app/workspace-actions";
+import { assignChargerOwner, createResidentInvite, removeResident, revokeResidentInvite } from "@/app/workspace-actions";
 
 export type Resident = { user_id: string; email: string; joined_at: string };
 export type ResidentTag = { id: string; user_id: string; label: string | null; id_tag_hash: string; enabled: boolean };
 export type Invite = { id: string; code: string; expires_at: string; revoked_at: string | null; accepted_count: number };
+export type ChargerOption = { id: string; charge_point_id: string; owner_user_id: string | null };
 
 function InviteCard({ code }: { code: string }) {
   const [qr, setQr] = useState("");
@@ -27,7 +28,7 @@ function InviteCard({ code }: { code: string }) {
   </div>;
 }
 
-export function ResidentsPanel({ organizationId, residents, invites, residentLimit, tags = [] }: { organizationId: string; residents: Resident[]; invites: Invite[]; residentLimit: number | null; tags?: ResidentTag[] }) {
+export function ResidentsPanel({ organizationId, residents, invites, residentLimit, tags = [], chargers = [] }: { organizationId: string; residents: Resident[]; invites: Invite[]; residentLimit: number | null; tags?: ResidentTag[]; chargers?: ChargerOption[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -54,10 +55,33 @@ export function ResidentsPanel({ organizationId, residents, invites, residentLim
       {full && <p className="form-error" role="status">Limite de 100 moradores atingido. Para aumentar, fale com a Telektro.</p>}
       {residents.map((resident) => {
         const mine = tags.filter((tag) => tag.user_id === resident.user_id && tag.enabled);
+        const myChargers = chargers.filter((charger) => charger.owner_user_id === resident.user_id);
+        const assignable = chargers.filter((charger) => charger.owner_user_id === null || charger.owner_user_id === resident.user_id);
         return <div className="resident-block" key={resident.user_id}>
         <div className="resident-row">
           <span>{resident.email}<small> · desde {new Date(resident.joined_at).toLocaleDateString("pt-BR")}</small></span>
           <span><button type="button" className="secondary-button" disabled={pending} onClick={() => setTagFor(tagFor === resident.user_id ? null : resident.user_id)}>Cartão RFID</button> <button type="button" className="secondary-button" disabled={pending} onClick={() => { if (confirm(`Remover ${resident.email}? Os cartões dele deixam de valer.`)) run(() => removeResident(organizationId, resident.user_id), "tag"); }}><Trash2 size={13}/>Remover</button></span>
+        </div>
+        <div className="resident-row"><span>Carregador do morador<small>{myChargers.length ? "" : " · nenhum atribuído"}</small></span>
+          <select className="charger-assign" disabled={pending} value={myChargers[0]?.id ?? ""} onChange={(event) => {
+            const chargerId = event.target.value;
+            const previous = myChargers[0]?.id ?? null;
+            startTransition(async () => {
+              setTagError("");
+              if (previous && previous !== chargerId) {
+                const freed = await assignChargerOwner(previous, null);
+                if (freed.error) { setTagError(freed.error); return; }
+              }
+              if (chargerId) {
+                const result = await assignChargerOwner(chargerId, resident.user_id);
+                if (result.error) { setTagError(result.error); return; }
+              }
+              router.refresh();
+            });
+          }}>
+            <option value="">Nenhum</option>
+            {assignable.map((charger) => <option key={charger.id} value={charger.id}>{charger.charge_point_id}</option>)}
+          </select>
         </div>
         {mine.map((tag) => <div className="rfid-row" key={tag.id}><span>{tag.label || "Cartão"} · impressão {tag.id_tag_hash.slice(0, 8)}</span><button type="button" className="credential-copy" disabled={pending} onClick={() => run(() => revokeResidentTag(tag.id), "tag")}>Revogar</button></div>)}
         {tagFor === resident.user_id && <form className="rfid-manager" onSubmit={(event) => {

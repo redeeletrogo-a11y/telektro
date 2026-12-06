@@ -18,8 +18,9 @@ import QRCode from "qrcode";
 
 type Organization = { id: string; name: string; slug: string; account_type?: string; resident_limit?: number | null };
 type Site = { id: string; name: string; address: string | null; timezone: string; max_power_kw: number | null };
+type QueueLogEntry = { id: string; charger_id: string; status: string; needed_w: number | null; created_at: string; started_at: string | null };
 type QueueEntry = { id: string; site_id: string; charger_id: string; connector_id: number | null; needed_w: number | null; created_at: string };
-type Charger = { allow_insecure_ws?: boolean; last_transport?: "wss" | "ws" | null; id: string; site_id: string; charge_point_id: string; vendor: string | null; model: string | null; firmware: string | null; model_code: string | null; serial_number: string | null; connector_type: string | null; connector_count: number | null; installation_power_kw: number | null; ocpp_version: string | null; technical_specs: Record<string, unknown>; capabilities: Record<string, unknown>; max_power_kw: number | null; status: string; online: boolean; last_heartbeat_at: string | null; last_boot_at: string | null; last_status_notification_at: string | null; last_transaction_at: string | null; last_transaction_id: number | null; last_ocpp_error: string | null; removed_at: string | null; removed_by: string | null };
+type Charger = { allow_insecure_ws?: boolean; last_transport?: "wss" | "ws" | null; id: string; site_id: string; owner_user_id?: string | null; charge_point_id: string; vendor: string | null; model: string | null; firmware: string | null; model_code: string | null; serial_number: string | null; connector_type: string | null; connector_count: number | null; installation_power_kw: number | null; ocpp_version: string | null; technical_specs: Record<string, unknown>; capabilities: Record<string, unknown>; max_power_kw: number | null; status: string; online: boolean; last_heartbeat_at: string | null; last_boot_at: string | null; last_status_notification_at: string | null; last_transaction_at: string | null; last_transaction_id: number | null; last_ocpp_error: string | null; removed_at: string | null; removed_by: string | null };
 type ConnectorInfo = { id: string; organization_id: string; charger_id: string; connector_id: number; status: string; updated_at: string };
 type ChargerAuthorization = { id: string; charger_id: string; id_tag_hash: string; authorization_type: string; enabled: boolean; created_at: string };
 type ActiveSession = { id: string; charger_id: string; connector_id: number | null; started_at: string | null; start_meter_wh: number | null; ocpp_transaction_id: number | null; authorization_type: string | null; authorized_user_id: string | null };
@@ -195,7 +196,7 @@ function ChargerForm({ organizationId, sites, isOwner }: { organizationId: strin
 }
 
 export function Dashboard({
-  email, organizations, organization, role, accountType, trialDaysLeft, pixDueDays, epPoints = [], epTariff = null, residents, residentTags, invites, sites, chargers, removedChargers, connectors, authorizations, breakers = [], capacityKw, totalChargers, onlineChargers, activeSessions, sessionRows, completedSessionRows, meterReadings, commandRows, queueEntries = [], dataLoadedAt,
+  email, organizations, organization, role, accountType, trialDaysLeft, pixDueDays, epPoints = [], epTariff = null, residents, residentTags, invites, sites, chargers, removedChargers, connectors, authorizations, breakers = [], capacityKw, totalChargers, onlineChargers, activeSessions, sessionRows, completedSessionRows, meterReadings, commandRows, queueEntries = [], queueLog = [], dataLoadedAt,
 }: {
   email: string;
   organizations: Organization[];
@@ -224,6 +225,7 @@ export function Dashboard({
   meterReadings: MeterReading[];
   commandRows: CommandRecord[];
   queueEntries?: QueueEntry[];
+  queueLog?: QueueLogEntry[];
   dataLoadedAt: string;
 }) {
   const router = useRouter();
@@ -332,7 +334,7 @@ export function Dashboard({
         : activeNav === "Repasses" ? <EletropostoRepasse organizationId={organization.id}/>
         : activeNav === "Vendas" ? <EletropostoVendas organizationId={organization.id} sites={sites} chargers={chargers} removedChargers={removedChargers}/>
         : activeNav === "Disjuntores" ? <BreakersPanel organizationId={organization.id} breakers={breakers} chargers={chargers.map((charger) => ({ id: charger.id, charge_point_id: charger.charge_point_id, model: charger.model, site_id: charger.site_id }))} sites={sites.map((site) => ({ id: site.id, name: site.name }))}/>
-        : activeNav === "Moradores" ? <ResidentsPanel organizationId={organization.id} residents={residents} invites={invites} tags={residentTags} residentLimit={organization.resident_limit ?? null}/> : activeNav === "Energia" ? <SiteDemand sites={sites} chargers={chargers} sessions={sessionRows} meterReadings={meterReadings} queueEntries={queueEntries} now={clockNow} expanded/> : activeNav === "Locais" ? <div className="site-management">
+        : activeNav === "Moradores" ? <ResidentsPanel organizationId={organization.id} residents={residents} invites={invites} tags={residentTags} chargers={chargers.map((c) => ({ id: c.id, charge_point_id: c.charge_point_id, owner_user_id: c.owner_user_id ?? null }))} residentLimit={organization.resident_limit ?? null}/> : activeNav === "Energia" ? <><SiteDemand sites={sites} chargers={chargers} sessions={sessionRows} meterReadings={meterReadings} queueEntries={queueEntries} now={clockNow} expanded/><ActionLog log={queueLog} chargers={chargers}/></> : activeNav === "Locais" ? <div className="site-management">
           <section className="panel site-list-panel"><div className="panel-heading"><div><h2 className="panel-title">Locais cadastrados</h2><div className="panel-kicker">{sites.length} local(is) em {organization.name}</div></div><MapPin size={17}/></div><SiteList sites={sites} canManage={canManageSites} organizationId={organization.id}/></section>
           {canManageSites ? <section className="panel site-create-panel"><div className="panel-heading"><div><h2 className="panel-title">Adicionar local</h2><div className="panel-kicker">Cadastre os dados elétricos e de localização.</div></div></div><SiteForm organizationId={organization.id}/></section> : <section className="panel site-create-panel"><h2 className="panel-title">Cadastro restrito</h2><p className="panel-kicker">Peça a um owner ou admin para cadastrar locais nesta organização.</p></section>}
         </div> : activeNav === "Carregadores" ? <div className="site-management charger-management">
@@ -355,6 +357,21 @@ export function Dashboard({
       </div>
     </>}
   </div>;
+}
+
+function ActionLog({ log, chargers }: { log: QueueLogEntry[]; chargers: Charger[] }) {
+  const name = (id: string) => chargers.find((c) => c.id === id)?.charge_point_id ?? "Carregador";
+  const rows: { at: string; text: string }[] = [];
+  for (const entry of log) {
+    const kw = entry.needed_w ? ` (${(entry.needed_w / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kW)` : "";
+    rows.push({ at: entry.created_at, text: `${name(entry.charger_id)} entrou na fila${kw}: local no limite de potência.` });
+    if (entry.started_at) rows.push({ at: entry.started_at, text: `${name(entry.charger_id)} liberado automaticamente: capacidade livre.` });
+    else if (entry.status === "canceled") rows.push({ at: entry.created_at, text: `${name(entry.charger_id)} saiu da fila (cancelado).` });
+  }
+  rows.sort((a, b) => b.at.localeCompare(a.at));
+  return <section className="panel" style={{ padding: 16 }}><h2 className="panel-title">Ações recentes do sistema</h2>
+    {rows.length ? rows.slice(0, 15).map((row, i) => <div className="resident-row" key={i}><span>{row.text}</span><small>{new Date(row.at).toLocaleString("pt-BR")}</small></div>) : <p className="field-help">Nenhuma ação automática ainda.</p>}
+  </section>;
 }
 
 function SiteDemand({ sites, chargers, sessions, meterReadings, queueEntries = [], now, expanded = false }: {

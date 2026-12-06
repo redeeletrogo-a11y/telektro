@@ -613,6 +613,15 @@ export async function revokeResidentInvite(inviteId: string): Promise<{ error?: 
   return {};
 }
 
+export async function assignChargerOwner(chargerId: string, ownerUserId: string | null): Promise<{ error?: string }> {
+  if (!uuidPattern.test(chargerId) || (ownerUserId !== null && !uuidPattern.test(ownerUserId))) return { error: "Dados inválidos." };
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.rpc("assign_charger_owner", { p_charger_id: chargerId, p_owner_user_id: ownerUserId });
+  if (error) return { error: "Não foi possível atribuir o carregador. Só o responsável pelo condomínio atribui, e apenas a moradores cadastrados." };
+  revalidatePath("/");
+  return {};
+}
+
 export async function removeResident(organizationId: string, userId: string): Promise<{ error?: string }> {
   if (!uuidPattern.test(organizationId) || !uuidPattern.test(userId)) return { error: "Dados inválidos." };
   const supabase = await createSupabaseServerClient();

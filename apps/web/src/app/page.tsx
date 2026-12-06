@@ -22,7 +22,7 @@ function pixDueDays(org: { subscription_provider: string | null; current_period_
 
 type Organization = { id: string; name: string; slug: string; account_type: string; resident_limit: number | null; subscription_status: string; trial_ends_at: string | null; current_period_end: string | null; subscription_provider: string | null };
 type Site = { id: string; name: string; address: string | null; timezone: string; max_power_kw: number | null };
-type Charger = { id: string; organization_id: string; site_id: string; charge_point_id: string; vendor: string | null; model: string | null; firmware: string | null; model_code: string | null; serial_number: string | null; connector_type: string | null; connector_count: number | null; installation_power_kw: number | null; ocpp_version: string | null; technical_specs: Record<string, unknown>; capabilities: Record<string, unknown>; max_power_kw: number | null; status: string; online: boolean; last_heartbeat_at: string | null; last_boot_at: string | null; last_status_notification_at: string | null; last_transaction_at: string | null; last_transaction_id: number | null; last_ocpp_error: string | null; removed_at: string | null; removed_by: string | null };
+type Charger = { id: string; organization_id: string; site_id: string; owner_user_id?: string | null; charge_point_id: string; vendor: string | null; model: string | null; firmware: string | null; model_code: string | null; serial_number: string | null; connector_type: string | null; connector_count: number | null; installation_power_kw: number | null; ocpp_version: string | null; technical_specs: Record<string, unknown>; capabilities: Record<string, unknown>; max_power_kw: number | null; status: string; online: boolean; last_heartbeat_at: string | null; last_boot_at: string | null; last_status_notification_at: string | null; last_transaction_at: string | null; last_transaction_id: number | null; last_ocpp_error: string | null; removed_at: string | null; removed_by: string | null };
 type Connector = { id: string; organization_id: string; charger_id: string; connector_id: number; status: string; updated_at: string };
 type ChargerAuthorization = { id: string; charger_id: string; id_tag_hash: string; authorization_type: string; enabled: boolean; created_at: string };
 type ActiveSession = { id: string; charger_id: string; connector_id: number | null; started_at: string | null; start_meter_wh: number | null; ocpp_transaction_id: number | null; authorization_type: string | null; authorized_user_id: string | null };
@@ -30,6 +30,7 @@ type CompletedSession = ActiveSession & { ended_at: string | null; end_meter_wh:
 type MeterReading = { session_id: string | null; measurand: string; value: number; unit: string | null; sampled_at: string; requires_review: boolean; review_reason: string | null };
 type CommandRecord = { id: string; charger_id: string; action: string; status: string; requested_at: string; completed_at: string | null; result: Record<string, unknown> | null };
 type QueueEntry = { id: string; site_id: string; charger_id: string; connector_id: number | null; needed_w: number | null; created_at: string };
+type QueueLogEntry = { id: string; charger_id: string; status: string; needed_w: number | null; created_at: string; started_at: string | null };
 
 function SetupMessage({ title, message }: { title: string; message: string }) {
   return <main className="login-page"><section className="login-card"><div className="login-brand"><span className="brand-mark">T</span><span>TELEKTRO</span></div><p className="eyebrow">CONFIGURAÇÃO</p><h1>{title}</h1><p className="login-description">{message}</p></section></main>;
@@ -75,14 +76,22 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
     const [residentChargers, residentConnectors, residentSessions] = await Promise.all([
       supabase.from("chargers").select("id, charge_point_id, model, status, online").eq("organization_id", activeOrganization.id).is("removed_at", null).order("charge_point_id"),
       supabase.from("connectors").select("charger_id, connector_id, status").eq("organization_id", activeOrganization.id).order("connector_id"),
-      supabase.from("sessions").select("id, charger_id, started_at, ended_at").eq("organization_id", activeOrganization.id).order("started_at", { ascending: false }).limit(20),
+      supabase.from("sessions").select("id, charger_id, started_at, ended_at, start_meter_wh, end_meter_wh").eq("organization_id", activeOrganization.id).order("started_at", { ascending: false }).limit(20),
     ]);
+    // Fila e kW ao vivo da propria recarga (a RLS ja limita ao que e do morador).
+    const { data: residentQueue } = await supabase.from("charge_queue").select("charger_id, created_at").eq("organization_id", activeOrganization.id).eq("status", "waiting").order("created_at", { ascending: true });
+    const activeResident = (residentSessions.data ?? []).find((session) => !session.ended_at);
+    const livePowerBySession: Record<string, number> = {};
+    if (activeResident) {
+      const { data: powerRows } = await supabase.from("meter_values").select("value").eq("session_id", activeResident.id).eq("measurand", "Power.Active.Import").order("sampled_at", { ascending: false }).limit(1);
+      if (powerRows?.length) livePowerBySession[activeResident.id] = Number(powerRows[0].value);
+    }
     let usage: { ended_at: string; kwh: number }[] | null = null;
     if (activeOrganization.account_type === "condominio") {
       const { data: usageRows, error: usageError } = await supabase.rpc("my_condo_usage", { p_organization_id: activeOrganization.id, p_month: new Date().toISOString().slice(0, 7) + "-01" });
       if (!usageError) usage = (usageRows ?? []).map((row: { ended_at: string; kwh: string | number }) => ({ ended_at: row.ended_at, kwh: Number(row.kwh) }));
     }
-    return <ResidentHome email={user.email ?? ""} organizationName={activeOrganization.name} chargers={residentChargers.data ?? []} connectors={residentConnectors.data ?? []} canControl={activeOrganization.account_type === "condominio"} sessions={residentSessions.data ?? []} usage={usage}/>;
+    return <ResidentHome email={user.email ?? ""} organizationName={activeOrganization.name} chargers={residentChargers.data ?? []} connectors={residentConnectors.data ?? []} canControl={activeOrganization.account_type === "condominio"} sessions={residentSessions.data ?? []} usage={usage} queueWaiting={residentQueue ?? []} livePowerBySession={livePowerBySession}/>;
   }
 
   if (!organizationHasAccess(activeOrganization)) {
@@ -125,7 +134,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
   const sites = (sitesResult.data ?? []) as Site[];
   const transportResult = await supabase.from("chargers").select("id, allow_insecure_ws, last_transport").eq("organization_id", activeOrganization.id).is("removed_at", null);
   const transportById = new Map((transportResult.error ? [] : transportResult.data ?? []).map((row) => [row.id as string, row]));
-  const chargers = ((chargerListResult.data ?? []) as Charger[]).map((item) => ({ ...item, allow_insecure_ws: transportById.get(item.id)?.allow_insecure_ws === true, last_transport: (transportById.get(item.id)?.last_transport as "wss" | "ws" | null | undefined) ?? null }));
+  // Dono do carregador (fase 2A): leitura tolerante enquanto a migration 202612060038 nao foi aplicada.
+  const ownerById = new Map<string, string | null>();
+  const { data: ownerRows, error: ownerError } = await supabase.from("chargers").select("id, owner_user_id").eq("organization_id", activeOrganization.id).is("removed_at", null);
+  if (!ownerError) for (const row of ownerRows ?? []) ownerById.set(row.id, row.owner_user_id ?? null);
+  const chargers = ((chargerListResult.data ?? []) as Charger[]).map((item) => ({ ...item, owner_user_id: ownerById.get(item.id) ?? null, allow_insecure_ws: transportById.get(item.id)?.allow_insecure_ws === true, last_transport: (transportById.get(item.id)?.last_transport as "wss" | "ws" | null | undefined) ?? null }));
   const removedChargers = (removedChargersResult.data ?? []) as Charger[];
   const connectors = (connectorResult.data ?? []) as Connector[];
   const authorizations = (authorizationResult.data ?? []) as ChargerAuthorization[];
@@ -156,6 +169,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
     .eq("organization_id", activeOrganization.id).eq("status", "waiting").order("created_at", { ascending: true });
   if (!queueError) queueEntries = (queueRows ?? []) as QueueEntry[];
 
+  // Historico recente da fila (qualquer status) alimenta o log de acoes do sistema.
+  let queueLog: QueueLogEntry[] = [];
+  const { data: queueLogRows, error: queueLogError } = await supabase.from("charge_queue")
+    .select("id, charger_id, status, needed_w, created_at, started_at")
+    .eq("organization_id", activeOrganization.id).order("created_at", { ascending: false }).limit(15);
+  if (!queueLogError) queueLog = (queueLogRows ?? []) as QueueLogEntry[];
+
   let epPoints: EpPoint[] = [];
   let epTariff: number | null = null;
   if (activeOrganization.account_type === "eletroposto" && activeMembership) {
@@ -171,5 +191,5 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
   return <Dashboard email={user.email ?? ""} organizations={availableOrganizations} organization={activeOrganization}
     role={activeMembership?.role ?? "viewer"} accountType={activeOrganization.account_type} trialDaysLeft={trialDaysLeft(activeOrganization)} pixDueDays={activeOrganization.account_type === "residencial" ? null : pixDueDays(activeOrganization)} epPoints={epPoints} epTariff={epTariff} residents={residents} residentTags={residentTags} invites={invites} sites={sites} chargers={chargers} removedChargers={removedChargers} connectors={connectors} authorizations={authorizations} breakers={breakers} capacityKw={capacityKw}
     totalChargers={chargersResult.count ?? 0} onlineChargers={onlineResult.count ?? 0} activeSessions={activeSessions.length}
-    sessionRows={activeSessions} completedSessionRows={completedSessions} meterReadings={meterReadings} commandRows={commandRows} queueEntries={queueEntries} dataLoadedAt={new Date().toISOString()}/>;
+    sessionRows={activeSessions} completedSessionRows={completedSessions} meterReadings={meterReadings} commandRows={commandRows} queueEntries={queueEntries} queueLog={queueLog} dataLoadedAt={new Date().toISOString()}/>;
 }
