@@ -35,7 +35,7 @@ export function SwipeConfirm({ label, onConfirm, disabled = false, tone = "start
     } else setDrag(null);
   };
 
-  return <div ref={trackRef} className={`swipe-track swipe-${tone} ${drag === null && !fired ? "swipe-idle" : ""} ${disabled ? "swipe-disabled" : ""}`} style={{ "--p": drag !== null && maxDrag() > 0 ? Math.min(1, drag / maxDrag()) : fired ? 1 : 0 } as React.CSSProperties} role="button" aria-label={label} aria-disabled={disabled}
+  return <div ref={trackRef} className={`swipe-track swipe-${tone} ${drag === null && !fired ? "swipe-idle" : ""} ${(drag ?? 0) > 12 || fired ? "swipe-active" : ""} ${disabled ? "swipe-disabled" : ""}`} style={{ "--p": drag !== null && maxDrag() > 0 ? Math.min(1, drag / maxDrag()) : fired ? 1 : 0 } as React.CSSProperties} role="button" aria-label={label} aria-disabled={disabled}
     onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
     <span className="swipe-thumb" style={{ transform: `translateX(${drag ?? 0}px)` }}><ChevronRight size={18}/></span>
     <span className="swipe-label" style={{ opacity: drag !== null && drag > 40 ? 0.25 : 0.8 }}>{fired ? "Enviando…" : label}</span>
