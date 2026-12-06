@@ -86,6 +86,33 @@ export async function createSite(organizationId: string, _previous: FormState, f
   return { success: "Local cadastrado." };
 }
 
+export async function updateSitePower(organizationId: string, siteId: string, _previous: FormState, formData: FormData): Promise<FormState> {
+  const rawPower = String(formData.get("max_power_kw") ?? "").trim();
+  const maxPower = rawPower ? Number(rawPower) : null;
+
+  if (!/^[0-9a-f-]{36}$/i.test(organizationId) || !/^[0-9a-f-]{36}$/i.test(siteId)) return { error: "Local inválido." };
+  if (maxPower !== null && (!Number.isFinite(maxPower) || maxPower <= 0 || maxPower > 99999)) return { error: "A capacidade precisa ser maior que zero (ou deixe vazio para remover o limite)." };
+
+  let supabase;
+  try { supabase = await createSupabaseServerClient(); }
+  catch { return { error: "Configure a conexão com o Supabase no arquivo apps/web/.env.local." }; }
+
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: "Sua sessão expirou. Entre novamente para continuar." };
+
+  const { data: membership } = await supabase.from("memberships").select("role")
+    .eq("organization_id", organizationId).eq("user_id", user.id).maybeSingle();
+  if (!membership || !["owner", "admin"].includes(membership.role)) {
+    return { error: "Seu perfil não tem permissão para editar locais nesta organização." };
+  }
+
+  const { error } = await supabase.from("sites").update({ max_power_kw: maxPower }).eq("id", siteId).eq("organization_id", organizationId);
+  if (error) return { error: "Não foi possível salvar a capacidade. Tente novamente." };
+
+  revalidatePath("/");
+  return { success: maxPower === null ? "Limite removido: o local não entra mais em fila automática." : `Limite de ${maxPower.toLocaleString("pt-BR")} kW salvo. Recargas que passarem do limite entram em fila automática.` };
+}
+
 export async function registerCharger(organizationId: string, _previous: FormState, formData: FormData): Promise<FormState> {
   const chargePointId = String(formData.get("charge_point_id") ?? "").trim();
   const siteId = String(formData.get("site_id") ?? "").trim();
