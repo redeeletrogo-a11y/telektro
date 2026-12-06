@@ -140,10 +140,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
     if (meterError) return <SetupMessage title="Falha ao carregar medições" message="As sessões foram encontradas, mas não conseguimos consultar as leituras recentes dos carregadores."/>;
     meterReadings = (meterData ?? []) as MeterReading[];
   }
-  // Disjuntores Wi-Fi: leitura tolerante — se a migration 202612050035 ainda nao foi aplicada, o painel aparece vazio em vez de quebrar o dashboard.
+  // Disjuntores Wi-Fi: leitura tolerante — se as migrations 202612050035/202612060036 ainda nao foram aplicadas, o painel aparece vazio em vez de quebrar o dashboard.
   let breakers: BreakerInfo[] = [];
   const { data: breakerRows, error: breakerError } = await supabase.from("breakers")
-    .select("id, charger_id, driver, external_id, label, rated_amps, status, relay_on, last_seen_at, last_volts, last_amps, last_watts, last_kwh_total")
+    .select("id, charger_id, driver, external_id, label, rated_amps, status, relay_on, billing_enabled, last_seen_at, last_volts, last_amps, last_watts, last_kwh_total")
     .eq("organization_id", activeOrganization.id).order("created_at", { ascending: false });
   if (!breakerError) breakers = (breakerRows ?? []) as BreakerInfo[];
 

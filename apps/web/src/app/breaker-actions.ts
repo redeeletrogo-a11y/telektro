@@ -45,6 +45,7 @@ export async function registerBreaker(organizationId: string, _previous: Breaker
   const driver = String(formData.get("driver") ?? "tuya").trim();
   const externalId = String(formData.get("external_id") ?? "").trim();
   const label = String(formData.get("label") ?? "").trim() || null;
+  const billingEnabled = String(formData.get("billing_enabled") ?? "control").trim() === "billing";
   const ratedAmpsRaw = String(formData.get("rated_amps") ?? "").trim().replace(",", ".");
   const ratedAmps = ratedAmpsRaw ? Number(ratedAmpsRaw) : null;
   if (!uuidPattern.test(chargerId)) return { error: "Escolha o carregador." };
@@ -72,6 +73,7 @@ export async function registerBreaker(organizationId: string, _previous: Breaker
     external_id: externalId,
     label,
     rated_amps: ratedAmps,
+    billing_enabled: billingEnabled,
     status: test.meter?.online ? "online" : "offline",
     relay_on: test.meter?.relayOn ?? null,
     last_seen_at: new Date().toISOString(),
@@ -85,10 +87,11 @@ export async function registerBreaker(organizationId: string, _previous: Breaker
     return { error: "Não foi possível salvar. Confira se a migration de disjuntores já foi aplicada." };
   }
   await serviceClient().from("breaker_events").insert({
-    breaker_id: inserted.id, kind: "registered", payload: { driver, meter: test.meter ?? null },
+    breaker_id: inserted.id, kind: "registered", payload: { driver, billing_enabled: billingEnabled, meter: test.meter ?? null },
   });
   revalidatePath("/");
-  return { success: `Disjuntor cadastrado e respondendo.${meterSummary(test.meter)}`, meter: test.meter };
+  const modeHint = billingEnabled ? " Modo cobrança: o relé só fica ligado durante sessões pagas." : " Modo controle: o relé fica ligado e o Telektro mede o consumo.";
+  return { success: `Disjuntor cadastrado e respondendo.${meterSummary(test.meter)}${modeHint}`, meter: test.meter };
 }
 
 export async function testBreakerConnection(organizationId: string, breakerId: string): Promise<BreakerState> {
@@ -137,6 +140,22 @@ export async function setBreakerRelay(organizationId: string, breakerId: string,
   if (!result.ok) return { error: `Não consegui ${on ? "ligar" : "desligar"} o relé (${result.error}).` };
   revalidatePath("/");
   return { success: on ? "Relé ligado." : "Relé desligado." };
+}
+
+// Alterna o modo do disjuntor: controle (padrao — rele fica ligado, so medicao) ou cobranca
+// por sessao (rele ligado sem sessao ativa e desligado pela reconciliacao do gateway).
+export async function setBreakerBillingMode(organizationId: string, breakerId: string, enabled: boolean): Promise<BreakerState> {
+  const auth = await requireManager(organizationId);
+  if ("error" in auth) return { error: auth.error };
+  if (!uuidPattern.test(breakerId)) return { error: "Disjuntor inválido." };
+  const { error } = await auth.supabase.from("breakers")
+    .update({ billing_enabled: enabled, updated_at: new Date().toISOString() })
+    .eq("id", breakerId).eq("organization_id", organizationId);
+  if (error) return { error: "Não foi possível mudar o modo agora. Confira se a migration de modo dos disjuntores já foi aplicada." };
+  revalidatePath("/");
+  return { success: enabled
+    ? "Modo cobrança ativado: o relé só fica ligado durante sessões pagas."
+    : "Modo controle ativado: o relé fica ligado e o Telektro mede o consumo." };
 }
 
 export async function removeBreaker(organizationId: string, breakerId: string, confirmed: boolean): Promise<BreakerState> {
