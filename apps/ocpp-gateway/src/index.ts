@@ -703,6 +703,14 @@ async function dispatchCommand(command: { id: string; charger_id: string; action
   const connection = chargerConnections.get(command.charger_id);
   const charger = connection ? socketChargers.get(connection.websocket) : null;
   if (!connection || !charger || connection.websocket.readyState !== WebSocket.OPEN) {
+    // Carregador atendido pelo runtime de disjuntores: o comando pertence aquele
+    // loop (e pode estar propositalmente na fila de carga). Nao falha aqui — antes,
+    // um comando pendente de disjuntor era morto como "charger_offline" sempre que
+    // qualquer carregador OCPP estava conectado, o que quebrava a fila.
+    const { data: breakerRow, error: breakerError } = await registry.from("breakers")
+      .select("id").eq("charger_id", command.charger_id).maybeSingle();
+    if (breakerError) throw breakerError;
+    if (breakerRow) return;
     await failPendingCommand(command.id, { error: "charger_offline" });
     return;
   }
