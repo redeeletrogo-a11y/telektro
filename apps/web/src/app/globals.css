@@ -688,7 +688,7 @@ body:has(.auth-page) .pwa-install-button { display: none; }
 .relay-switch-on .relay-switch-thumb { left: 22px; }
 
 /* Fase 2: deslizar para confirmar, chips de estado, grafico de uso */
-.swipe-track { position: relative; height: 44px; border-radius: 22px; background: var(--green-soft); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; overflow: hidden; margin: 8px 0; }
+.swipe-track { position: relative; width: 100%; box-sizing: border-box; padding: 0 12px 0 48px; height: 44px; border-radius: 22px; background: var(--green-soft); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; overflow: hidden; margin: 8px 0; }
 .swipe-stop { background: #fdeeee; }
 .swipe-thumb { position: absolute; left: 3px; top: 3px; width: 38px; height: 38px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; cursor: grab; }
 .swipe-stop .swipe-thumb { background: #c0392b; }
