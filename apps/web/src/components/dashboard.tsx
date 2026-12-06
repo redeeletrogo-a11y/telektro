@@ -228,12 +228,14 @@ export function Dashboard({
   const [activeNav, setActiveNav] = useState("Visão geral");
   const [moreOpen, setMoreOpen] = useState(false);
   const [clockNow, setClockNow] = useState(0);
+  // Com algum relé ligado o painel atualiza a cada 20 s; em repouso, a cada 60 s.
+  const refreshMs = breakers.some((breaker) => breaker.relay_on) ? 20_000 : 60_000;
   useEffect(() => {
     const initialTick = window.setTimeout(() => setClockNow(Date.now()), 0);
     const clockTimer = window.setInterval(() => setClockNow(Date.now()), 5_000);
     const refreshTimer = window.setInterval(() => {
       if (document.visibilityState === "visible") router.refresh();
-    }, 60_000);
+    }, refreshMs);
     const refreshOnReturn = () => {
       if (document.visibilityState === "visible") router.refresh();
     };
@@ -244,7 +246,7 @@ export function Dashboard({
       window.clearInterval(refreshTimer);
       document.removeEventListener("visibilitychange", refreshOnReturn);
     };
-  }, [router]);
+  }, [router, refreshMs]);
   const canManageSites = role === "owner" || role === "admin";
   const isCondoManager = accountType === "condominio" && canManageSites;
   const mobileHome = { name: "Visão geral", label: "Início", icon: <LayoutDashboard/> };
@@ -337,7 +339,7 @@ export function Dashboard({
           {canManageChargers ? <section className="panel site-create-panel"><div className="panel-heading"><div><h2 className="panel-title">Provisionar carregador</h2><div className="panel-kicker">Crie uma credencial individual para autenticação OCPP.</div></div></div><ChargerForm organizationId={organization.id} sites={sites} isOwner={role === "owner"}/></section> : <section className="panel site-create-panel"><h2 className="panel-title">Cadastro restrito</h2><p className="panel-kicker">Peça a um owner, admin ou technician para cadastrar carregadores.</p></section>}
         </div> : <SessionList sessions={sessionRows} completedSessions={completedSessionRows} meterReadings={meterReadings} chargers={[...chargers, ...removedChargers]} siteNames={siteNames} now={clockNow}
           organizationId={organization.id} canControl={canControlChargers} commands={commandRows}/>}
-        <p className="footnote">Dados atualizados automaticamente a cada 20 s enquanto a página está aberta. Última consulta: {clockNow ? new Date(dataLoadedAt).toLocaleTimeString("pt-BR") : "carregando"}. Leituras OCPP podem chegar com atraso.</p>
+        <p className="footnote">Dados atualizados automaticamente enquanto a página está aberta (a cada 20 s com relé ligado, 60 s em repouso). Última consulta: {clockNow ? new Date(dataLoadedAt).toLocaleTimeString("pt-BR") : "carregando"}. Leituras podem chegar com alguns segundos de atraso.</p>
       </div>
     </main>
     <nav className="mobile-nav" aria-label="Navegação móvel">
