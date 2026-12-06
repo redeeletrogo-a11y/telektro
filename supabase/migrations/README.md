@@ -20,6 +20,7 @@ Estes arquivos SQL ficam no projeto local e são versionados no GitHub. O painel
 | `202610200027_sessao_orfa_a.sql` / `_b.sql` | Fechamento automático de sessões órfãs (colunas de StopTransaction tardio + função `telektro_close_orphan_sessions`). Rodar A, depois B | Pendente de aplicação |
 | `202610200028_repasses_registrados.sql` | Livro de repasses recebidos (`eletroposto_payouts`, só insere, só o dono registra) para separar "já pago" de "a repassar". Não move dinheiro | Pendente de aplicação |
 | `202611150032_eletroposto_mp_oauth_split.sql` | OAuth Mercado Pago do dono, split automático e marcação de vendas diretas (`mp_collector_id`) | Pendente de aplicação |
+| `202612050035_breakers.sql` | Disjuntores Wi-Fi sem OCPP (cadastro por carregador + trilha de eventos); o segredo do driver fica só em variável de ambiente do gateway | Pendente de aplicação |
 
 ## Aplicar uma migration manualmente
 

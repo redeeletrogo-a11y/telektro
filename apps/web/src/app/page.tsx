@@ -6,6 +6,7 @@ import { Dashboard } from "@/components/dashboard";
 import { getCondoInvoice, PIX_GRACE_DAYS, syncPendingPix } from "@/lib/pix";
 import { serviceClient } from "@/lib/pix";
 import type { EpPoint } from "@/components/eletroposto-painel";
+import type { BreakerInfo } from "@/components/breakers-panel";
 import { SubscribeScreen } from "@/components/subscribe-screen";
 import { mercadoPagoConfigured, organizationHasAccess, trialDaysLeft } from "@/lib/billing";
 import { ResidentHome } from "@/components/resident-home";
@@ -139,6 +140,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
     if (meterError) return <SetupMessage title="Falha ao carregar medições" message="As sessões foram encontradas, mas não conseguimos consultar as leituras recentes dos carregadores."/>;
     meterReadings = (meterData ?? []) as MeterReading[];
   }
+  // Disjuntores Wi-Fi: leitura tolerante — se a migration 202612050035 ainda nao foi aplicada, o painel aparece vazio em vez de quebrar o dashboard.
+  let breakers: BreakerInfo[] = [];
+  const { data: breakerRows, error: breakerError } = await supabase.from("breakers")
+    .select("id, charger_id, driver, external_id, label, rated_amps, status, relay_on, last_seen_at, last_volts, last_amps, last_watts, last_kwh_total")
+    .eq("organization_id", activeOrganization.id).order("created_at", { ascending: false });
+  if (!breakerError) breakers = (breakerRows ?? []) as BreakerInfo[];
+
   let epPoints: EpPoint[] = [];
   let epTariff: number | null = null;
   if (activeOrganization.account_type === "eletroposto" && activeMembership) {
@@ -152,7 +160,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
   const capacityKw = sites.reduce((total, site) => total + Number(site.max_power_kw ?? 0), 0);
 
   return <Dashboard email={user.email ?? ""} organizations={availableOrganizations} organization={activeOrganization}
-    role={activeMembership?.role ?? "viewer"} accountType={activeOrganization.account_type} trialDaysLeft={trialDaysLeft(activeOrganization)} pixDueDays={activeOrganization.account_type === "residencial" ? null : pixDueDays(activeOrganization)} epPoints={epPoints} epTariff={epTariff} residents={residents} residentTags={residentTags} invites={invites} sites={sites} chargers={chargers} removedChargers={removedChargers} connectors={connectors} authorizations={authorizations} capacityKw={capacityKw}
+    role={activeMembership?.role ?? "viewer"} accountType={activeOrganization.account_type} trialDaysLeft={trialDaysLeft(activeOrganization)} pixDueDays={activeOrganization.account_type === "residencial" ? null : pixDueDays(activeOrganization)} epPoints={epPoints} epTariff={epTariff} residents={residents} residentTags={residentTags} invites={invites} sites={sites} chargers={chargers} removedChargers={removedChargers} connectors={connectors} authorizations={authorizations} breakers={breakers} capacityKw={capacityKw}
     totalChargers={chargersResult.count ?? 0} onlineChargers={onlineResult.count ?? 0} activeSessions={activeSessions.length}
     sessionRows={activeSessions} completedSessionRows={completedSessions} meterReadings={meterReadings} commandRows={commandRows} dataLoadedAt={new Date().toISOString()}/>;
 }
