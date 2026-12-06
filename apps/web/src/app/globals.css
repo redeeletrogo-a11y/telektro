@@ -686,3 +686,21 @@ body:has(.auth-page) .pwa-install-button { display: none; }
 .relay-switch-thumb { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(22 60 57 / 25%); transition: left 0.15s ease; }
 .relay-switch-on { background: var(--teal); border-color: var(--teal); }
 .relay-switch-on .relay-switch-thumb { left: 22px; }
+
+/* Fase 2: deslizar para confirmar, chips de estado, grafico de uso */
+.swipe-track { position: relative; height: 44px; border-radius: 22px; background: var(--green-soft); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; overflow: hidden; margin: 8px 0; }
+.swipe-stop { background: #fdeeee; }
+.swipe-thumb { position: absolute; left: 3px; top: 3px; width: 38px; height: 38px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; cursor: grab; }
+.swipe-stop .swipe-thumb { background: #c0392b; }
+.swipe-label { font-size: 12px; pointer-events: none; }
+.swipe-disabled { opacity: .45; pointer-events: none; }
+.chip { font-size: 11px; padding: 2px 8px; border-radius: 10px; }
+.chip-free { background: var(--green-soft); color: var(--green); }
+.chip-active { background: var(--green); color: #fff; }
+.chip-queue { background: #fff4d6; color: #8a6100; }
+.chip-offline { background: #eee; color: #777; }
+.usage-chart { display: flex; align-items: flex-end; gap: 4px; height: 90px; margin: 10px 0; }
+.usage-bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+.usage-bar i { width: 100%; background: var(--green); border-radius: 3px 3px 0 0; display: block; }
+.usage-bar small { font-size: 9px; color: #888; }
+.charger-assign { font-size: 12px; max-width: 160px; }
