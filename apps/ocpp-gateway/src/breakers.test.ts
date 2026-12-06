@@ -33,6 +33,18 @@ describe("shouldForceOff (modo controle x cobranca)", () => {
   it("rele desconhecido (null) nao e desligado em nenhum modo", () => {
     expect(shouldForceOff({ billing_enabled: true }, { ...meterOn, relayOn: null }, false)).toBe(false);
   });
+  it("local com limite de potencia: rele sob demanda mesmo no modo controle", () => {
+    // rele ligado sem sessao = desliga, como no modo cobranca
+    expect(shouldForceOff({ billing_enabled: false }, meterOn, false, true)).toBe(true);
+    // com sessao autorizada (passou pela fila) o rele fica ligado
+    expect(shouldForceOff({ billing_enabled: false }, meterOn, true, true)).toBe(false);
+    // rele ja desligado ou offline = nada a fazer
+    expect(shouldForceOff({ billing_enabled: false }, meterOff, false, true)).toBe(false);
+    expect(shouldForceOff({ billing_enabled: false }, { ...meterOn, online: false }, false, true)).toBe(false);
+  });
+  it("local sem limite e modo controle (padrao): rele sempre fica ligado", () => {
+    expect(shouldForceOff({ billing_enabled: false }, meterOn, false, false)).toBe(false);
+  });
 });
 
 type Call = { table: string; method: string; args: unknown[] };

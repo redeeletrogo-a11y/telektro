@@ -7,6 +7,7 @@ import { randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createBreakerDriver, type BreakerDriver, type BreakerMeter } from "./tuya.js";
 import { createPollGate, readMsEnv } from "./polling.js";
+import { gateStartByCapacity, sweepQueue } from "./capacity.js";
 
 type BreakerRow = {
   id: string;
@@ -54,9 +55,15 @@ const RETRY_DELAYS_MS = [2_000, 4_000];
 // Modo do disjuntor: CONTROLE (padrao, billing_enabled=false) = rele fica ligado, o gateway
 // so mede o consumo e obedece ao liga/desliga manual; COBRANCA (billing_enabled=true) = rele
 // ligado sem sessao ativa e desligado pela reconciliacao (ninguem carrega sem pagar).
-export function shouldForceOff(breaker: { billing_enabled: boolean }, meter: BreakerMeter, hasSession: boolean): boolean {
-  return breaker.billing_enabled && meter.relayOn === true && meter.online && !hasSession;
+// LOCAL COM LIMITE DE POTENCIA (gestao de carga, siteLimited=true) segue a mesma regra
+// mesmo no modo controle: rele sob demanda, ligado so com sessao autorizada — senao a
+// rede do condominio fica sem protecao. Local sem limite + modo controle = rele fica
+// como esta, so medicao.
+export function shouldForceOff(breaker: { billing_enabled: boolean }, meter: BreakerMeter, hasSession: boolean, siteLimited = false): boolean {
+  return (breaker.billing_enabled || siteLimited) && meter.relayOn === true && meter.online && !hasSession;
 }
+
+const SITE_LIMIT_CACHE_MS = 300_000;
 
 export function createBreakerRuntime(options: BreakerRuntimeOptions) {
   const { registry, settlement } = options;
@@ -300,6 +307,27 @@ export function createBreakerRuntime(options: BreakerRuntimeOptions) {
       const breaker = list.find((item) => item.charger_id === command.charger_id);
       if (!breaker) continue;
       if (isChargerConnected(command.charger_id)) continue; // carregador fala OCPP por WS: o fluxo OCPP despacha
+      if (command.action === "RemoteStartTransaction") {
+        // Portao de capacidade ANTES de reivindicar: se nao couber no limite do
+        // local, o comando segue pending na fila e este mesmo loop reavalia no
+        // proximo ciclo (promocao automatica quando sobra potencia).
+        const { data: charger } = await registry.from("chargers")
+          .select("id, organization_id, site_id").eq("id", breaker.charger_id).is("removed_at", null).maybeSingle();
+        if (charger) {
+          const connectorId = typeof command.payload?.connectorId === "number" ? command.payload.connectorId : 1;
+          const gate = await gateStartByCapacity(registry, {
+            organizationId: charger.organization_id, siteId: charger.site_id,
+            chargerId: breaker.charger_id, connectorId, commandId: command.id,
+          });
+          if (gate.result === "queued") {
+            if (gate.enqueued) {
+              log("breaker.queued_capacity", { breakerId: breaker.id, commandId: command.id, loadW: gate.decision.loadW, limitW: gate.decision.limitW, neededW: gate.decision.neededW });
+              await recordEvent(breaker.id, null, "queued_capacity", { commandId: command.id, loadW: gate.decision.loadW, limitW: gate.decision.limitW, neededW: gate.decision.neededW });
+            }
+            continue;
+          }
+        }
+      }
       processing.add(command.id);
       try {
         // Reivindica o comando para nao processar em dobro.
@@ -365,6 +393,26 @@ export function createBreakerRuntime(options: BreakerRuntimeOptions) {
     }
   }
 
+  // Se o local do carregador tem limite de potencia definido (gestao de carga).
+  // Cache de 5 min por carregador: muda raramente e evita 2 consultas por ciclo.
+  const siteLimitCache = new Map<string, { limited: boolean; at: number }>();
+  async function siteHasLimit(chargerId: string): Promise<boolean> {
+    const cached = siteLimitCache.get(chargerId);
+    if (cached && Date.now() - cached.at < SITE_LIMIT_CACHE_MS) return cached.limited;
+    let limited = false;
+    try {
+      const { data: charger } = await registry.from("chargers").select("site_id").eq("id", chargerId).maybeSingle();
+      if (charger?.site_id) {
+        const { data: site } = await registry.from("sites").select("max_power_kw").eq("id", charger.site_id).maybeSingle();
+        limited = site?.max_power_kw !== null && site?.max_power_kw !== undefined && Number(site.max_power_kw) > 0;
+      }
+    } catch (error) {
+      log("breaker.site_limit_check_failed", { chargerId, error: error instanceof Error ? error.message.slice(0, 120) : "unknown" });
+    }
+    siteLimitCache.set(chargerId, { limited, at: Date.now() });
+    return limited;
+  }
+
   async function pollIdleBreakers() {
     const list = await refreshBreakers();
     for (const breaker of list) {
@@ -380,9 +428,10 @@ export function createBreakerRuntime(options: BreakerRuntimeOptions) {
         continue;
       }
       await syncChargerPresence(breaker, meter, false);
-      // Reconciliacao continua (SO no modo cobranca): rele ligado sem sessao ativa = desliga.
-      // No modo controle (padrao) o rele fica como esta e o loop so mede o consumo.
-      if (shouldForceOff(breaker, meter, false)) {
+      // Reconciliacao continua: rele ligado sem sessao ativa = desliga no modo
+      // cobranca OU em local com limite de potencia (rele sob demanda). No modo
+      // controle sem limite (padrao) o rele fica como esta e o loop so mede.
+      if (shouldForceOff(breaker, meter, false, await siteHasLimit(breaker.charger_id))) {
         log("breaker.reconcile_orphan_relay", { breakerId: breaker.id });
         if (await relayWithRetries(breaker, false)) await recordEvent(breaker.id, null, "reconcile_off", { meter });
       }
@@ -397,8 +446,8 @@ export function createBreakerRuntime(options: BreakerRuntimeOptions) {
       if (!meter) continue;
       const session = await activeSession(breaker.charger_id);
       await syncChargerPresence(breaker, meter, Boolean(session));
-      // No boot vale a mesma regra: so forca desligamento no modo cobranca.
-      if (shouldForceOff(breaker, meter, Boolean(session))) {
+      // No boot vale a mesma regra: modo cobranca ou local com limite = sob demanda.
+      if (shouldForceOff(breaker, meter, Boolean(session), await siteHasLimit(breaker.charger_id))) {
         log("breaker.boot_reconcile_off", { breakerId: breaker.id });
         if (await relayWithRetries(breaker, false)) await recordEvent(breaker.id, null, "reconcile_off", { boot: true, meter });
       }
@@ -419,12 +468,24 @@ export function createBreakerRuntime(options: BreakerRuntimeOptions) {
     return { ok: true };
   }
 
+  async function sweepChargeQueue() {
+    try {
+      const { expired, canceled } = await sweepQueue(registry);
+      if (expired || canceled) log("breaker.queue_sweep", { expired, canceled });
+    } catch (error) {
+      log("breaker.queue_sweep_failed", { error: error instanceof Error ? error.message.slice(0, 120) : "unknown" });
+    }
+  }
+
   return {
     start() {
       void reconcileOnBoot();
       timers.push(setInterval(() => { if (commandGate.due()) void pollCommands(); }, 1_000));
       timers.push(setInterval(() => void pollSessionMeters(), meterPollMs));
       timers.push(setInterval(() => void pollIdleBreakers(), Math.min(activePollMs, idlePollMs, 30_000)));
+      // Manutencao da fila de carga (expira esperas antigas, cancela orfas): cobre
+      // todos os sites, inclusive os sem disjuntor, porque o registro e global.
+      timers.push(setInterval(() => void sweepChargeQueue(), 60_000));
       for (const timer of timers) timer.unref();
       log("breaker.runtime_started", { commandPollMs, meterPollMs, idlePollMs, activePollMs });
     },
