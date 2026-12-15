@@ -26,26 +26,23 @@ function trackClick(placement: "hero" | "details" | "final") {
   }
 }
 
-// Illustrative example, not customer data: building limit 100 kW, base load 40 kW, three cars.
+// Illustrative example, not customer data: 30 kW reserved for charging, with hypothetical 7 kW sessions.
 function DemandBar({ cars, controlled, label }: { cars: number[]; controlled?: boolean; label: string }) {
-  const base = 40;
-  const total = base + cars.reduce((sum, kw) => sum + kw, 0);
-  const limit = 100;
-  const scale = 280 / 120; // viewBox width for 120 kW
+  const total = cars.reduce((sum, kw) => sum + kw, 0);
+  const limit = 30;
+  const scale = 280 / 38; // Leave room beyond the 35 kW example.
   const bars = cars.reduce<Array<{ kw: number; x: number }>>((acc, kw) => {
-    const previous = acc.length > 0 ? acc[acc.length - 1] : { kw: base, x: 10 };
-    acc.push({ kw, x: previous.x + previous.kw * scale + (acc.length > 0 ? 2 : 0) });
+    const previous = acc.at(-1);
+    acc.push({ kw, x: previous ? previous.x + previous.kw * scale : 10 });
     return acc;
   }, []);
   return (
     <figure className="cl-figure">
       <svg viewBox="0 0 320 118" role="img" aria-label={label}>
-        <rect x="10" y="34" width={base * scale} height="34" rx="6" fill="#1d2f38"/>
         {bars.map((bar, i) => (
-          <rect key={i} x={bar.x} y="34" width={bar.kw * scale} height="34" rx="6" fill={controlled ? "#2fd3b8" : "#7be8d3"} opacity={controlled ? 1 : 0.55}/>
+          <rect key={i} x={bar.x} y="34" width={bar.kw * scale - 2} height="34" rx="6" fill={controlled ? "#2fd3b8" : "#7be8d3"} opacity={controlled ? 1 : 0.55}/>
         ))}
         <line x1={10 + limit * scale} y1="24" x2={10 + limit * scale} y2="78" stroke={controlled ? "#2fd3b8" : "#ff6b6b"} strokeWidth="2" strokeDasharray="4 3"/>
-        <text x="12" y="54" fill="#f2f7f8" fontSize="11">Prédio</text>
         {bars.map((bar, i) => (
           <text key={i} x={bar.x + (bar.kw * scale) / 2} y="54" fill={controlled ? "#04201b" : "#0e1a21"} fontSize="10" textAnchor="middle">Carro {i + 1}</text>
         ))}
@@ -60,17 +57,17 @@ function DemandBar({ cars, controlled, label }: { cars: number[]; controlled?: b
 function DemandFigure() {
   return (
     <div className="cl-figures">
-      <DemandBar cars={[22, 22, 22]} label="Sem controle: três carros ligam no máximo ao mesmo tempo e a soma passa do limite do prédio."/>
-      <DemandBar cars={[20, 20, 20]} controlled label="Com o Telektro: cada carro carrega um pouco mais devagar e todos carregam sem passar do limite."/>
+      <DemandBar cars={[7, 7, 7, 7, 7]} label="Sem controle: cinco carros de 7 kW somam 35 kW, acima dos 30 kW reservados para recarga."/>
+      <DemandBar cars={[7, 7, 7, 7]} controlled label="Com o Telektro: quatro carros carregam a 7 kW e o quinto espera na fila. Total em uso: 28 kW."/>
     </div>
   );
 }
 
 const controls = [
-  { icon: SlidersHorizontal, title: "Limite por vaga", text: "Defina quantos kW cada ponto de recarga pode usar, de acordo com a instalação do condomínio." },
-  { icon: Gauge, title: "Divisão automática", text: "Dois ou três carros carregando juntos? A potência disponível é dividida entre eles, sem desligar ninguém." },
-  { icon: ListOrdered, title: "Fila de recarga", text: "Atingiu o limite do prédio? O próximo carro espera a vez e começa a carregar quando a potência liberar." },
-  { icon: Building2, title: "Visão do prédio", text: "O painel mostra quanto o condomínio está consumindo de energia nas recargas em tempo real." },
+  { icon: SlidersHorizontal, title: "Limite de potência do local", text: "Configure quantos kW ficam reservados para o conjunto de recargas, conforme o projeto elétrico do condomínio." },
+  { icon: Gauge, title: "Limite em carregadores compatíveis", text: "Em modelos OCPP que aceitam esse recurso, o administrador pode aplicar um limite individual de corrente pelo protocolo." },
+  { icon: ListOrdered, title: "Fila de recarga", text: "Pediu a recarga pelo app e não há potência suficiente? O pedido entra na fila. A liberação é automática, por ordem de chegada, quando há capacidade suficiente." },
+  { icon: Building2, title: "Visão das recargas", text: "Acompanhe a potência das recargas, a fila e o histórico de ações no painel." },
 ];
 
 export function CondoLanding() {
@@ -121,7 +118,8 @@ export function CondoLanding() {
         .cl-bars {display:flex;gap:6px;margin-bottom:12px;min-height:44px;flex-wrap:wrap}
         .cl-bar {background:var(--lp-acc);border-radius:8px;display:flex;align-items:center;justify-content:center;min-width:44px;padding:6px 10px}
         .cl-bar span {color:#04201b;font-size:11px;font-weight:700;white-space:nowrap;padding:0 4px}
-        .cl-bar.limited {background:var(--lp-acc2)}
+        .cl-bar.waiting {background:transparent;border:1px dashed var(--lp-mut)}
+        .cl-bar.waiting span {color:var(--lp-mut)}
         .cl-faq {display:grid;gap:12px;max-width:680px}
         .cl-faq details {padding:16px 20px}
         .cl-faq summary {cursor:pointer;font-weight:700;font-size:16px}
@@ -144,7 +142,7 @@ export function CondoLanding() {
           <div>
             <span className="lp-eyebrow">Para síndicos e administradoras</span>
             <h1 id="campaign-title">Carregador de carro elétrico no condomínio</h1>
-            <p className="lp-lead">Controle o acesso dos moradores, acompanhe o consumo de cada recarga em kWh e proteja a entrada de energia do prédio em um só painel.</p>
+            <p className="lp-lead">Controle o acesso dos moradores, acompanhe o consumo de cada recarga em kWh e organize as recargas dentro do limite de potência definido para o local.</p>
             <p className="campaign-price">R$ 199<small>/mês</small></p>
             <p className="campaign-caption" style={{ margin: "-6px 0 18px" }}>Gestão até 5 moradores. Morador extra tem taxa adicional.</p>
             {cta("hero")}
@@ -152,7 +150,7 @@ export function CondoLanding() {
             <ul className="campaign-list">
               <li><Check size={18} aria-hidden="true"/><span>Controle de acesso por morador</span></li>
               <li><Check size={18} aria-hidden="true"/><span>Consumo em kWh por sessão</span></li>
-              <li><Check size={18} aria-hidden="true"/><span>Controle de demanda para não estourar a energia do prédio</span></li>
+              <li><Check size={18} aria-hidden="true"/><span>Limite de potência para recargas e fila automática</span></li>
               <li><Check size={18} aria-hidden="true"/><span>Gestão de carregadores e usuários</span></li>
             </ul>
           </div>
@@ -165,8 +163,8 @@ export function CondoLanding() {
           <div className="cl-compat-card">
             <div className="lp-ico"><Zap size={22} aria-hidden="true"/></div>
             <div>
-              <h2>Funciona com carregadores que falam OCPP 1.6J</h2>
-              <p>O Telektro é um software: ele conversa com o carregador pelo protocolo aberto OCPP 1.6J, usado por WEG, Intelbras, Livoltek, NeoCharge e outros fabricantes. Sem OCPP 1.6J, o controle não funciona. Antes de qualquer contratação, confirmamos a compatibilidade do seu modelo.</p>
+              <h2>Controle com ou sem OCPP</h2>
+              <p>Com OCPP 1.6J, o Telektro se comunica direto com o carregador compatível. Sem OCPP, o controle é feito por um disjuntor inteligente Wi-Fi compatível em cada circuito de recarga. Antes de contratar, confirme a compatibilidade do seu equipamento com a gente.</p>
             </div>
           </div>
         </div></section>
@@ -190,7 +188,7 @@ export function CondoLanding() {
             <div className="lp-card">
               <div className="lp-ico"><Gauge size={22} aria-hidden="true"/></div>
               <h3>2. Controlar a recarga</h3>
-              <p>Com um sistema que limita e divide a potência entre os carros, a norma permite calcular a demanda com o controle em vez de somar tudo. Sem obra pesada.</p>
+              <p>Com um limite reservado para as recargas, o sistema organiza quais carros podem começar e coloca os demais na fila. O projetista avalia se a capacidade existente atende à instalação.</p>
             </div>
           </div>
           <p className="cl-note">O enquadramento exato na norma depende do projeto elétrico. Confirme com o projetista do condomínio.</p>
@@ -198,13 +196,19 @@ export function CondoLanding() {
 
         <section className="lp-sec" aria-labelledby="cl-controle"><div className="lp-wrap">
           <h2 id="cl-controle">Como o Telektro controla a carga</h2>
-          <p className="lp-sub">O Telektro conversa com os carregadores pelo padrão OCPP 1.6J e ajusta a potência de cada ponto automaticamente.</p>
-          <figure className="cl-illustration">
-            {/* Illustrative artwork, not a real customer dashboard screenshot. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/showcase/condominio-painel.webp" alt="Ilustração do painel Telektro mostrando o limite reservado para recarga de 30 kW, o consumo em tempo real e quatro carregadores dividindo a potência" loading="lazy"/>
-            <figcaption>Ilustração com valores de exemplo. O limite real vem do projeto elétrico de cada prédio.</figcaption>
-          </figure>
+          <p className="lp-sub">O condomínio define o limite de potência das recargas. O morador pede a recarga pelo app e o Telektro verifica se há capacidade para liberar o início. O que muda é como o comando chega à vaga:</p>
+          <div className="cl-paths" style={{ marginBottom: 16 }}>
+            <div className="lp-card">
+              <div className="lp-ico"><Zap size={22} aria-hidden="true"/></div>
+              <h3>Com OCPP 1.6J</h3>
+              <p>O pedido aguarda no Telektro. Quando há capacidade, o sistema envia o comando de início pelo protocolo. O limite individual de corrente depende do suporte do carregador.</p>
+            </div>
+            <div className="lp-card">
+              <div className="lp-ico"><SlidersHorizontal size={22} aria-hidden="true"/></div>
+              <h3>Sem OCPP</h3>
+              <p>Um disjuntor inteligente Wi-Fi compatível por circuito mede tensão (V), corrente (A), potência (W) e energia (kWh). O circuito fica desligado enquanto o pedido aguarda. Quando chega a vez, o sistema liga o circuito, sem ajustar a corrente do carregador.</p>
+            </div>
+          </div>
           <div className="cl-controls">
             {controls.map((control) => (
               <div className="lp-card" key={control.title}>
@@ -214,11 +218,12 @@ export function CondoLanding() {
               </div>
             ))}
           </div>
+          <p className="cl-note"><strong>Em desenvolvimento:</strong> o ajuste dinâmico de corrente, em que vários carros carregam ao mesmo tempo com corrente reduzida. Hoje, o Telektro organiza os inícios com o limite do local e a fila automática.</p>
         </div></section>
 
         <section className="lp-sec" aria-labelledby="cl-noite"><div className="lp-wrap">
           <h2 id="cl-noite">Uma noite no condomínio, na prática</h2>
-          <p className="lp-sub">Exemplo com um limite de 30 kW reservado para as recargas. O Telektro divide esse limite entre os carros conforme eles chegam e saem - ninguém precisa combinar horário.</p>
+          <p className="lp-sub">Exemplo com 30 kW reservados para recarga e carros de 7 kW. Cada morador pede pelo app. Quem não cabe no limite aguarda a sua vez, sem precisar combinar horário.</p>
           <figure className="cl-illustration">
             {/* Illustrative artwork of a condo garage, not a real installation photo. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -239,18 +244,18 @@ export function CondoLanding() {
             </div>
             <div className="lp-card cl-moment">
               <span className="cl-time">21h</span>
-              <h3>Cinco carros ao mesmo tempo</h3>
-              <div className="cl-bars"><div className="cl-bar limited"><span>6 kW</span></div><div className="cl-bar limited"><span>6 kW</span></div><div className="cl-bar limited"><span>6 kW</span></div><div className="cl-bar limited"><span>6 kW</span></div><div className="cl-bar limited"><span>6 kW</span></div></div>
-              <p>Juntos eles pediriam 35 kW - mais que o limite. O Telektro divide: cada um carrega a 6 kW. Total: 30 kW, sem estourar a entrada.</p>
+              <h3>O quinto carro entra na fila</h3>
+              <div className="cl-bars"><div className="cl-bar"><span>4 carros × 7 kW</span></div><div className="cl-bar waiting"><span>Carro 5 em espera</span></div></div>
+              <p>Quatro carros somam 28 kW. Os 2 kW restantes não bastam para mais uma recarga de 7 kW, então o quinto carro espera.</p>
             </div>
             <div className="lp-card cl-moment">
               <span className="cl-time">23h</span>
-              <h3>Dois terminaram e saíram</h3>
-              <div className="cl-bars"><div className="cl-bar"><span>Carro 1 - 7 kW</span></div><div className="cl-bar"><span>Carro 2 - 7 kW</span></div><div className="cl-bar"><span>Carro 3 - 7 kW</span></div></div>
-              <p>Com a vaga de potência, os que ficaram voltam à potência máxima. Total: 21 kW de 30 kW.</p>
+              <h3>Uma recarga termina</h3>
+              <div className="cl-bars"><div className="cl-bar"><span>3 carros × 7 kW</span></div><div className="cl-bar"><span>Carro 5: 7 kW</span></div></div>
+              <p>Quando um carro termina, o quinto ganha capacidade e é liberado automaticamente. O total volta a 28 kW.</p>
             </div>
           </div>
-          <p className="cl-note">Valores ilustrativos. O limite real é definido a partir do projeto elétrico do condomínio - no laudo do engenheiro, esse controle é o que permite instalar muito mais carregadores sem ampliar a entrada.</p>
+          <p className="cl-note">Valores ilustrativos. O limite real é definido no projeto elétrico do condomínio.</p>
         </div></section>
 
         <section className="lp-sec" aria-labelledby="cl-painel"><div className="lp-wrap">
@@ -269,8 +274,8 @@ export function CondoLanding() {
             </div>
             <div className="lp-card">
               <div className="lp-ico"><Check size={22} aria-hidden="true"/></div>
-              <h3>Acesso por tag</h3>
-              <p>Cada morador libera a própria recarga com uma tag. Visitante não carrega sem autorização.</p>
+              <h3>Acesso pelo app</h3>
+              <p>Cada morador vê e controla apenas o próprio carregador. Para usar a fila automática, o pedido de recarga deve ser feito pelo app.</p>
             </div>
             <div className="lp-card">
               <div className="lp-ico"><Building2 size={22} aria-hidden="true"/></div>
@@ -283,9 +288,9 @@ export function CondoLanding() {
         <section className="lp-sec" aria-labelledby="cl-faq"><div className="lp-wrap">
           <h2 id="cl-faq">Perguntas frequentes</h2>
           <div className="cl-faq">
-            <details className="lp-card"><summary>Precisa ampliar a entrada de energia do prédio?</summary><p>Na maioria dos casos, não. Com o controle de carga dividindo a potência disponível, a entrada atual costuma atender vários carregadores. O laudo elétrico do condomínio é quem confirma o limite.</p></details>
-            <details className="lp-card"><summary>O carregador está incluído?</summary><p>Não. O Telektro é o software de gestão. O carregador e a instalação elétrica ficam com o morador ou o condomínio, com o eletricista de confiança de vocês.</p></details>
-            <details className="lp-card"><summary>E se a internet cair?</summary><p>A recarga em andamento não é interrompida: o carregador segue com o último limite recebido. O painel e os ajustes voltam quando a internet retorna.</p></details>
+            <details className="lp-card"><summary>Precisa ampliar a entrada de energia do prédio?</summary><p>Depende da instalação. O controle limita as recargas ao limite de potência definido no projeto e coloca novos pedidos na fila quando não há capacidade. O responsável pelo projeto elétrico confirma se a entrada atual atende.</p></details>
+            <details className="lp-card"><summary>O carregador está incluído?</summary><p>Não. O Telektro é o software de gestão. O carregador, o disjuntor inteligente quando necessário e a instalação elétrica não estão incluídos.</p></details>
+            <details className="lp-card"><summary>E se a internet cair?</summary><p>Os comandos remotos e a liberação da fila dependem da conexão. O comportamento de uma recarga já em andamento varia conforme o equipamento e deve ser validado na instalação.</p></details>
             <details className="lp-card"><summary>Quem paga a energia de cada recarga?</summary><p>O Telektro não cobra a recarga pelo sistema. Ele registra o consumo em kWh de cada morador e de cada sessão, e o condomínio decide em assembleia como trata esse consumo.</p></details>
           </div>
         </div></section>
@@ -293,7 +298,7 @@ export function CondoLanding() {
         <section className="lp-sec" aria-labelledby="cl-detalhes"><div className="lp-wrap"><div className="campaign-details">
           <h2 id="cl-detalhes">Vamos entender seu condomínio</h2>
           <p>Converse sobre o seu condomínio, quantas vagas terão recarga e o modelo dos carregadores. Confirmamos a compatibilidade e as condições do plano antes da contratação.</p>
-          <p>O Telektro é o software de gestão. Carregador físico e instalação elétrica não estão incluídos. A conexão exige internet e equipamento compatível com OCPP 1.6J - o padrão usado por WEG, Intelbras, Livoltek e outros fabricantes. Os recursos dependem do modelo e da configuração de cada carregador.</p>
+          <p>O Telektro é o software de gestão. Carregador físico e instalação elétrica não estão incluídos. O controle precisa de internet e de um carregador compatível com OCPP 1.6J ou de um disjuntor inteligente Wi-Fi compatível por circuito. Na via sem OCPP, valide se o carregador inicia ao receber energia e siga as proteções do projeto elétrico.</p>
           <p>Mensalidade base. Limites e adicionais devem ser confirmados na proposta.</p>
           {cta("details")}<br/>
           <Link className="campaign-guide" href="/guias/carregador-carro-eletrico-condominio">Ver o guia de uso</Link>
