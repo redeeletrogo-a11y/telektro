@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { eletropostoAccessToken, mpFetch } from "@/lib/billing";
 import { applicationFeeAmount, getMercadoPagoCardPublicKey, getMercadoPagoPaymentCredentials } from "@/lib/mercadopago-oauth";
 import { serviceClient } from "@/lib/pix";
+import { cardDeclineFeedback, type CardDecline } from "@/lib/eletroposto-card-errors";
 
 // Eletroposto pre-pago por QR (piloto). Toda a regra de dinheiro fica no banco (migration 202610030020) e aqui,
 // sempre no servidor. O navegador nunca recebe chaves nem decide valores.
@@ -83,7 +84,7 @@ function mpPayerAndItems(name: string, email: string, amount: number, place: str
   };
 }
 
-export type CreateResult = { token: string } | { error: string };
+export type CreateResult = { token: string } | { error: string; cardDecline?: CardDecline };
 export type CardInput = { token: string; paymentMethodId: string; issuerId: string | null; deviceId: string | null };
 const cardTokenPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const cardMethodPattern = /^[a-z0-9_]{2,30}$/;
@@ -142,9 +143,9 @@ export async function createEletropostoPayment(args: { code: string; name: strin
 // Cartao: reserva o valor maximo (capture=false, 1x). So a reserva autorizada libera a recarga; no fim captura-se SO o consumo.
 async function createCardReservation(paymentId: string, token: string, args: { name: string; email: string; origin: string; card: CardInput; place: string }): Promise<CreateResult> {
   const supabase = serviceClient();
-  const fail = async (message: string): Promise<CreateResult> => {
+  const fail = async (feedback: { error: string; cardDecline?: CardDecline }): Promise<CreateResult> => {
     await supabase.from("eletroposto_payments").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", paymentId).eq("status", "awaiting_payment");
-    return { error: message };
+    return feedback;
   };
   try {
     const { data: stored } = await supabase.from("eletroposto_payments").select("cap_amount, organization_id, fee_pct").eq("id", paymentId).single();
@@ -183,14 +184,14 @@ async function createCardReservation(paymentId: string, token: string, args: { n
     if (updateError) throw new Error("update_failed");
     if (payment.status === "rejected") {
       await supabase.from("eletroposto_payments").update({ last_error: `card_rejected:${String(payment.status_detail ?? "").slice(0, 60)}` }).eq("id", paymentId);
-      return await fail("O cartão foi recusado. Confira os dados ou tente outro cartão.");
+      return await fail(cardDeclineFeedback(payment.status_detail));
     }
     // Reserva autorizada: libera a recarga agora (mesmo caminho do Pix). Pendente: o webhook/pagina concluem depois.
     if (payment.status === "authorized") await applyEletropostoPayment(String(payment.id));
     return { token };
   } catch (error) {
     try { await supabase.from("eletroposto_payments").update({ last_error: `card_error:${error instanceof Error ? error.message.slice(0, 80) : "unknown"}` }).eq("id", paymentId); } catch { /* segue */ }
-    return await fail("Não foi possível reservar o valor no cartão agora. Tente de novo ou use o Pix.");
+    return await fail({ error: "Não foi possível reservar o valor no cartão agora. Tente de novo ou use o Pix." });
   }
 }
 

@@ -1,5 +1,6 @@
 "use server";
 
+import type { CardDecline } from "@/lib/eletroposto-card-errors";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createEletropostoPayment, getEletropostoCardPublicKey, getPointInfo, getPublicStatus, hashIp, isValidCode, isValidToken, parseAmount, requestStop, type PublicStatus } from "@/lib/eletroposto";
@@ -25,7 +26,7 @@ export async function startEletropostoPayment(code: string, _previous: StartStat
 }
 
 export type CardPayload = { amount: string; name: string; email: string; phone: string; consent: boolean; token: string; paymentMethodId: string; issuerId?: string | null; deviceId?: string | null };
-export type CardResult = { error: string } | { token: string };
+export type CardResult = { error: string; cardDecline?: CardDecline } | { token: string };
 
 // Cartao: o navegador so envia o token do cartao (gerado pelo Mercado Pago); o valor e validado de novo no servidor/banco.
 export async function startEletropostoCard(code: string, input: CardPayload): Promise<CardResult> {
