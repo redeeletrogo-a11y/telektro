@@ -561,6 +561,7 @@ body:has(.auth-page) .pwa-install-button { display: none; }
 .ep-hero h1 { margin: 0; color: #111e25; font-size: 26px; line-height: 1.15; }
 .ep-meta { margin: 6px 0 0; color: #45555e; font-size: 13px; line-height: 1.5; }
 .ep-charger { flex: none; width: 72px; height: 72px; padding: 8px; border-radius: 16px; background: #e4f6ee; }
+.ep-card-error { margin: 0; padding: 10px 12px; border-radius: 8px; background: #fff1ef; color: #8a1f12; font-size: 14px; line-height: 1.45; }
 .ep-form { display: grid; gap: 12px; min-width: 0; }
 .ep-card { box-sizing: border-box; min-width: 0; padding: 16px; border: 1px solid #e4eaec; border-radius: 16px; background: #fff; box-shadow: 0 6px 22px rgb(28 48 59 / 6%); display: grid; gap: 10px; }
 .ep-card h1, .ep-card h2 { margin: 0; color: #111e25; font-size: 18px; }

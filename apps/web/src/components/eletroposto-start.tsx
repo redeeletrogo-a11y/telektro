@@ -1,6 +1,7 @@
 "use client";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { CreditCard, Info, Lock, Mail, Phone, User } from "lucide-react";
+import type { CardDecline } from "@/lib/eletroposto-card-errors";
 import { startEletropostoCard, startEletropostoPayment, type StartState } from "@/app/carregar/actions";
 
 const brl = (value: number) => `R$ ${value.toFixed(2).replace(".", ",")}`;
@@ -28,21 +29,54 @@ export function StartForm({ code, min, max, pricePerKwh, cardPublicKey }: { code
   const [cardOpen, setCardOpen] = useState(false);
   const [method, setMethod] = useState<"pix" | "card">("pix");
   const [cardError, setCardError] = useState("");
+  const [decline, setDecline] = useState<CardDecline | null>(null);
+  const [cardWaiting, setCardWaiting] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const pixShortcut = useRef<HTMLButtonElement>(null);
+  const pixSubmit = useRef<HTMLButtonElement>(null);
+  const focusPix = useRef(false);
+  const cardBusy = useRef(false);
+  const riskDeclined = useRef(false);
   const brickRef = useRef<BrickController | null>(null);
   const value = Number(amount.replace(",", "."));
   const kwh = Number.isFinite(value) && value > 0 ? value / pricePerKwh : 0;
 
   useEffect(() => () => { brickRef.current?.unmount(); }, []);
 
-  async function openCard() {
+  useEffect(() => { if (decline === "risk") pixShortcut.current?.focus(); }, [decline]);
+  useEffect(() => {
+    if (method === "pix" && focusPix.current) {
+      focusPix.current = false;
+      pixSubmit.current?.focus();
+    }
+  }, [method]);
+
+  function leaveCard(usePix = false) {
+    if (cardBusy.current) return;
+    brickRef.current?.unmount();
+    brickRef.current = null;
+    setCardOpen(false);
     setCardError("");
+    setDecline(null);
+    if (usePix) {
+      focusPix.current = true;
+      setMethod("pix");
+    }
+  }
+
+  async function openCard() {
+    if (cardBusy.current) return;
+    setCardError("");
+    setDecline(null);
+    riskDeclined.current = false;
     const form = formRef.current;
     if (!form || !cardPublicKey) return;
     if (!form.reportValidity()) return;
     const parsed = Number(amount.replace(",", "."));
     if (!Number.isFinite(parsed) || parsed < min || parsed > max) { setCardError(`Informe um valor entre ${brl(min)} e ${brl(max)}.`); return; }
     setCardOpen(true);
+    cardBusy.current = true;
+    setCardWaiting(true);
     try {
       await loadSdk();
       const mp = new window.MercadoPago!(cardPublicKey, { locale: "pt-BR" });
@@ -52,21 +86,39 @@ export function StartForm({ code, min, max, pricePerKwh, cardPublicKey }: { code
         customization: { paymentMethods: { maxInstallments: 1, minInstallments: 1, types: { excluded: ["debit_card"] } }, visual: { hidePaymentButton: false } },
         callbacks: {
           onReady: () => {},
-          onError: () => setCardError("Não foi possível carregar o formulário do cartão. Use o Pix."),
+          onError: () => setCardError((current) => current || "Não foi possível carregar o formulário do cartão. Use o Pix."),
           onSubmit: async (data: { token: string; payment_method_id: string; issuer_id?: string | number }) => {
-            const fd = new FormData(form);
-            const result = await startEletropostoCard(code, {
-              amount, name: String(fd.get("name") ?? ""), email: String(fd.get("email") ?? ""), phone: String(fd.get("phone") ?? ""), consent: fd.get("consent") === "on",
-              token: data.token, paymentMethodId: data.payment_method_id, issuerId: data.issuer_id ? String(data.issuer_id) : null, deviceId: window.MP_DEVICE_SESSION_ID ?? null,
-            });
-            if ("error" in result) { setCardError(result.error); throw new Error("card_failed"); }
-            window.location.href = `/carregar/pagamento/${result.token}`;
+            if (cardBusy.current || riskDeclined.current) throw new Error("card_not_available");
+            cardBusy.current = true;
+            setCardWaiting(true);
+            setCardError("");
+            setDecline(null);
+            try {
+              const fd = new FormData(form);
+              const result = await startEletropostoCard(code, {
+                amount, name: String(fd.get("name") ?? ""), email: String(fd.get("email") ?? ""), phone: String(fd.get("phone") ?? ""), consent: fd.get("consent") === "on",
+                token: data.token, paymentMethodId: data.payment_method_id, issuerId: data.issuer_id ? String(data.issuer_id) : null, deviceId: window.MP_DEVICE_SESSION_ID ?? null,
+              });
+              if ("error" in result) {
+                riskDeclined.current = result.cardDecline === "risk";
+                setDecline(result.cardDecline ?? null);
+                setCardError(result.error);
+                throw new Error("card_failed");
+              }
+              window.location.href = `/carregar/pagamento/${result.token}`;
+            } finally {
+              cardBusy.current = false;
+              setCardWaiting(false);
+            }
           },
         },
       });
     } catch {
       setCardError("Não foi possível carregar o formulário do cartão. Use o Pix.");
       setCardOpen(false);
+    } finally {
+      cardBusy.current = false;
+      setCardWaiting(false);
     }
   }
 
@@ -97,16 +149,24 @@ export function StartForm({ code, min, max, pricePerKwh, cardPublicKey }: { code
         {cardPublicKey && <label className={`ep-method${isCard ? " on" : ""}`}><input type="radio" name="method" value="card" checked={isCard} disabled={cardOpen} onChange={() => setMethod("card")}/>
           <CreditCard size={22} aria-hidden="true"/><span><strong>Cartão de crédito</strong><small>Reserva no cartão; só o consumo é cobrado</small></span></label>}
       </div>
-      <label className="ep-consent"><input name="consent" type="checkbox" required/> <span>{isCard
+      <label className="ep-consent"><input key={method} name="consent" type="checkbox" required/> <span>{isCard
         ? "Concordo em reservar no cartão o valor máximo escolhido. Será cobrado só o consumo medido e o resto da reserva é liberado."
         : "Concordo em pagar antecipadamente, via Pix, o valor máximo escolhido. Será cobrado só o consumo medido e a sobra volta ao mesmo Pix."} Usaremos meus dados apenas para esta recarga e o recibo.</span></label>
     </section>
     {state.error && <p className="login-error" role="alert">{state.error}</p>}
     {!cardOpen && (isCard
       ? <button className="ep-primary" type="button" onClick={openCard}>Continuar para pagar com cartão →</button>
-      : <button className="ep-primary" type="submit" disabled={pending}>{pending ? "Gerando Pix..." : "Continuar para pagar com Pix →"}</button>)}
-    {cardOpen && <section className="ep-card"><small className="ep-range">Reservamos {brl(value)} no cartão e cobramos só o consumo medido, em 1x.</small><div id="ep-card-brick"/><button className="ep-secondary" type="button" onClick={() => { brickRef.current?.unmount(); brickRef.current = null; setCardOpen(false); setCardError(""); }}>Voltar</button></section>}
-    {cardError && <p className="login-error" role="alert">{cardError}</p>}
+      : <button ref={pixSubmit} className="ep-primary" type="submit" disabled={pending}>{pending ? "Gerando Pix..." : "Continuar para pagar com Pix →"}</button>)}
+    {cardOpen && <section className="ep-card">
+      <div hidden={decline === "risk"}>
+        <small className="ep-range">Reservamos {brl(value)} no cartão e cobramos só o consumo medido, em 1x.</small>
+        <div id="ep-card-brick"/>
+      </div>
+      {cardError && <p className="ep-card-error" role="alert">{cardError}</p>}
+      {cardError && <button ref={pixShortcut} className={decline === "risk" ? "ep-primary" : "ep-secondary"} type="button" disabled={cardWaiting} onClick={() => leaveCard(true)}>Voltar para Pix</button>}
+      {decline !== "risk" && <button className="ep-secondary" type="button" disabled={cardWaiting} onClick={() => leaveCard()}>Voltar</button>}
+    </section>}
+    {!cardOpen && cardError && <p className="ep-card-error" role="alert">{cardError}</p>}
     <p className="ep-secure"><Lock size={13} aria-hidden="true"/> Pagamento seguro · Acompanhe sua recarga nesta página</p>
     <small className="ep-legal">Processado pelo Mercado Pago. Os dados do cartão não passam pelos nossos servidores.</small>
   </form>;
