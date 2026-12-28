@@ -47,11 +47,11 @@ export default async function GuiaPage({ params }: { params: Promise<{ slug: str
               {s.p.map((t) => <p key={t}>{t}</p>)}
               {s.list && <ul>{s.list.map((i) => <li key={i}>{i}</li>)}</ul>}
               {s.table && (
-                <table className="gd-table">
+                <div className="gd-table-wrap"><table className="gd-table">
                   {s.table.caption && <caption>{s.table.caption}</caption>}
                   <thead><tr>{s.table.head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
                   <tbody>{s.table.rows.map((row) => <tr key={row.join("|")}>{row.map((cell, index) => <td key={index}>{cell}</td>)}</tr>)}</tbody>
-                </table>
+                </table></div>
               )}
             </section>
           ))}

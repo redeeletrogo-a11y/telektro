@@ -98,7 +98,7 @@ export default function SistemaGestaoPage() {
 
           <h2>Serve para casa, condomínio e eletroposto</h2>
           <p>O mesmo sistema atende operações diferentes, com planos diferentes:</p>
-          <table className="gd-table">
+          <div className="gd-table-wrap"><table className="gd-table">
             <caption>Planos publicados no site da Telektro em dezembro de 2026</caption>
             <thead>
               <tr><th>Operação</th><th>O que o plano cobre</th><th>Preço publicado</th></tr>
@@ -120,7 +120,7 @@ export default function SistemaGestaoPage() {
                 <td>8% do faturamento bruto das recargas, sem mensalidade</td>
               </tr>
             </tbody>
-          </table>
+          </table></div>
           <p>Taxas do gateway de pagamento não estão incluídas. Valores e percentuais podem ser ajustados; confirme a proposta antes de contratar.</p>
 
           <h2>Compatibilidade: OCPP 1.6J e internet no local</h2>
