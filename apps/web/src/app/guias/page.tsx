@@ -17,6 +17,14 @@ export default function GuiasPage() {
         <h1>Guias sobre recarga de carro elétrico</h1>
         <p className="lp-lead">Conteúdo prático para quem tem, administra ou quer instalar carregadores.</p>
       </section>
+      <div className="lp-wrap" style={{ paddingTop: 18 }}>
+        <Link href="/guias/quanto-custa-abrir-eletroposto" className="lp-card" style={{ display: "block" }}>
+          <span className="lp-eyebrow">Comece por aqui</span>
+          <h2 style={{ margin: "10px 0 6px" }}>Quanto custa abrir um eletroposto</h2>
+          <p>Equipamento, obra, adequação na distribuidora e o custo por kWh: a conta completa antes de investir no ponto.</p>
+          <p style={{ marginTop: 12, color: "var(--lp-acc)", fontWeight: 700 }}>Ler o guia →</p>
+        </Link>
+      </div>
       <div className="lp-wrap gd-list">
         {GUIAS.map((g) => (
           <Link key={g.slug} href={`/guias/${g.slug}`} className="lp-card">

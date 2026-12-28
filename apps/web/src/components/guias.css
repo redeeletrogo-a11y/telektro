@@ -16,3 +16,10 @@
 .gd-related h2 { margin:0 0 10px; font-size:clamp(19px,4vw,24px); }
 .gd-related ul { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
 .gd-related a { color:var(--lp-acc); text-decoration:underline; font-size:16px; }
+
+/* Tabelas dentro dos guias (comparações de cobrança, planos e custos). */
+.gd-table { width:100%; border-collapse:collapse; margin:8px 0 18px; font-size:15px; display:block; overflow-x:auto; }
+.gd-table caption { caption-side:top; text-align:left; color:var(--lp-mut); font-size:13px; padding:0 0 8px; }
+.gd-table th, .gd-table td { border:1px solid var(--lp-line); padding:10px 12px; text-align:left; vertical-align:top; color:#cfdde1; }
+.gd-table th { background:var(--lp-card); font-size:14px; }
+.gd-table td:first-child { font-weight:600; }

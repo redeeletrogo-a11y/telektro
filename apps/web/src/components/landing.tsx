@@ -143,12 +143,13 @@ export function Landing() {
           <p>O Telektro é um sistema de gestão de carregador de carro elétrico para quem tem um carregador em casa, administra um condomínio ou opera um eletroposto. Você acompanha cada recarga, mede o consumo em kWh e controla o acesso de moradores e clientes em um só painel.</p>
           <p>Em casa, o Telektro permite iniciar e parar recargas pelo celular e consultar o histórico. No condomínio, a administração acompanha carregadores, acesso dos moradores e consumo por usuário. No eletroposto, o motorista acessa a recarga por QR Code e paga por Pix ou cartão; o operador acompanha sessões e vendas no painel.</p>
           <p>O Telektro é o software de gestão, não o carregador físico nem a instalação elétrica. A conexão usa OCPP 1.6J e exige internet e um equipamento compatível. O consumo em kWh é calculado a partir das leituras enviadas pelo carregador; a disponibilidade dos recursos depende do modelo e da configuração.</p>
+          <p>Para comparar plataformas, veja o que um <Link href="/sistema-de-gestao-para-eletroposto" style={{color:"var(--lp-acc)"}}>sistema de gestão para eletroposto</Link> precisa fazer na prática e, antes de investir no ponto, a conta de <Link href="/guias/quanto-custa-abrir-eletroposto" style={{color:"var(--lp-acc)"}}>quanto custa abrir um eletroposto</Link>.</p>
           <div className="lp-faq">{faq.map((f) => <details key={f.q}><summary>{f.q}</summary><p>{f.a}</p></details>)}</div>
         </div></section>
       </main>
       <WhatsAppButton/>
 
-      <footer className="lp-wrap lp-foot"><span><Zap size={13} style={{verticalAlign:"-2px"}}/> Telektro, operação de recarga</span><Link href="/privacidade">Privacidade</Link><Link href="/guias">Guias</Link><Link href="/eletroposto">Software para eletroposto</Link><Link href="/condominio">Carregador no condomínio</Link><Link href="/parceiro">Seja parceiro</Link><Link href="/indique">Indique e ganhe</Link><Link href="/termos">Termos</Link><Link href="/login">Entrar</Link><small className="lp-company">{COMPANY_NOTE}</small></footer>
+      <footer className="lp-wrap lp-foot"><span><Zap size={13} style={{verticalAlign:"-2px"}}/> Telektro, operação de recarga</span><Link href="/privacidade">Privacidade</Link><Link href="/guias">Guias</Link><Link href="/eletroposto">Software para eletroposto</Link><Link href="/sistema-de-gestao-para-eletroposto">Sistema de gestão</Link><Link href="/condominio">Carregador no condomínio</Link><Link href="/parceiro">Seja parceiro</Link><Link href="/indique">Indique e ganhe</Link><Link href="/termos">Termos</Link><Link href="/login">Entrar</Link><small className="lp-company">{COMPANY_NOTE}</small></footer>
     </div>
   );
 }

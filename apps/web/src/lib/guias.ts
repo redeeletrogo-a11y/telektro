@@ -1,5 +1,5 @@
 // Guias públicos do Telektro. Para criar um novo guia, adicione um item em GUIAS.
-export type GuiaSection = { h: string; p: string[]; list?: string[] };
+export type GuiaSection = { h: string; p: string[]; list?: string[]; table?: { caption?: string; head: string[]; rows: string[][] } };
 export type Guia = {
   slug: string;
   title: string;
@@ -542,9 +542,9 @@ export const GUIAS: Guia[] = [
   },
   {
     "slug": "como-cobrar-recarga-carro-eletrico",
-    "title": "Como cobrar pela recarga de carro elétrico: formas, preço e recebimento",
+    "title": "Como cobrar pela recarga: quanto cobrar por kWh, tempo ou sessão",
     "h1": "Como cobrar pela recarga de carro elétrico",
-    "description": "Formas de cobrar pela recarga (kWh, sessão ou tempo), como receber por Pix e cartão com QR Code, como definir o preço com margem real e o que resolver na parte fiscal.",
+    "description": "Quanto cobrar pela recarga: referências de R$ 1,50 a R$ 2,10 por kWh no Brasil, como montar o preço a partir do custo da energia e as formas por kWh, sessão, tempo e valor mínimo, com Pix ou cartão por QR Code.",
     "intro": "Quem tem um carregador em comércio, estacionamento ou condomínio pode cobrar pela recarga. A operação fica mais simples quando o motorista paga pelo celular e o consumo medido aparece em um painel. Este guia mostra as formas de cobrança, como definir o preço e o que combinar antes da primeira venda.",
     "sections": [
       {
@@ -557,38 +557,51 @@ export const GUIAS: Guia[] = [
       {
         "h": "2. Escolha a forma de cobrança",
         "p": [
-          "Não existe modelo obrigatório. O que importa é a regra ser clara para o motorista antes de ele começar a carregar."
+          "Não existe modelo obrigatório. O que importa é a regra ficar clara para o motorista antes de ele começar a carregar. A comparação abaixo mostra o que cada forma resolve e onde ela costuma falhar."
         ],
-        "list": [
-          "Por kWh: preço por energia consumida, o formato mais transparente",
-          "Por sessão: valor fixo por recarga, simples mas pode afastar quem precisa de pouca energia",
-          "Por tempo: fácil de explicar, mas injusto quando o carro carrega devagar",
-          "Pré-pago ou pós-pago: no pré-pago, o motorista paga antes e usa até o limite"
+        "table": {
+          "caption": "Formas de cobrar pela recarga: como funciona e quando usar",
+          "head": ["Forma", "Como funciona", "Quando faz sentido", "Cuidado principal"],
+          "rows": [
+            ["Por kWh", "O motorista paga pela energia que o carregador mediu na sessão", "Base para quase todo ponto: cada um paga o que usou", "Precisa de carregador que envie a leitura de energia de cada recarga"],
+            ["Por sessão", "Valor fixo por recarga, independente do kWh", "Fluxo rápido e recargas parecidas, com valor fácil de divulgar", "Uma sessão longa pode consumir mais energia do que o valor cobrado"],
+            ["Por tempo", "Valor por minuto ou por hora conectado", "Vaga disputada, cobrada como taxa de ocupação depois da recarga", "Tempo não mede energia: carro que carrega devagar paga caro por pouco kWh"],
+            ["Por kWh com valor mínimo", "Preço por kWh, com um piso por recarga", "Evita recarga curta que não cobre a taxa de pagamento", "O piso precisa estar visível antes do pagamento"],
+            ["Pré-pago", "O motorista paga antes e usa até o limite do valor", "Visitante sem cadastro e ponto aberto ao público", "Definir e comunicar o que acontece com o valor não consumido"]
+          ]
+        }
+      },
+      {
+        "h": "3. Quanto cobrar por kWh: referências e como fazer a conta",
+        "p": [
+          "Não existe tabela oficial de preço: a ANEEL permite a exploração comercial da recarga com preços livremente negociados. Como referência de mercado, valores divulgados por fornecedores do setor em 2024 apontavam de R$ 1,50 a R$ 2,10 por kWh em pontos públicos no Brasil. É referência, não regra: o preço depende do custo da energia na sua região, do movimento do ponto e das taxas que você paga.",
+          "A conta parte de quatro itens: o custo do kWh na sua fatura, a parcela do investimento (carregador e obra) por kWh vendido, as taxas de plataforma e de pagamento e a margem que você quer. Exemplo fictício, sem valor de tabela: energia a R$ 0,90/kWh, investimento de R$ 6.600 recuperado em 24 meses com 600 kWh por mês (R$ 0,46/kWh), margem de R$ 0,20/kWh e taxa de 8% sobre a venda levam a um preço de cerca de R$ 1,70/kWh.",
+          "Refaça a conta com a sua tarifa real, as taxas confirmadas e o movimento esperado do ponto. Preço baixo demais inviabiliza a operação; preço alto demais afasta o motorista."
         ]
       },
       {
-        "h": "3. Receba por Pix ou cartão, sem aplicativo",
+        "h": "4. Receba por Pix ou cartão, sem aplicativo",
         "p": [
           "No Telektro, o ponto disponibiliza um QR Code: o motorista abre a página de pagamento no celular, sem instalar aplicativo, paga por Pix ou cartão e a recarga é liberada após a confirmação do pagamento e a resposta do carregador.",
           "O dono do ponto acompanha vendas e consumo no painel. O Telektro é o software de gestão e cobrança: equipamento, instalação e compatibilidade OCPP 1.6J são avaliados separadamente, com teste de conexão antes de contratar."
         ]
       },
       {
-        "h": "4. Entenda taxas e repasse antes de precificar",
+        "h": "5. Entenda taxas e repasse antes de precificar",
         "p": [
           "Todo recebimento digital tem custo: taxas de processamento de Pix ou cartão e a taxa da plataforma de gestão. Some esses custos antes de definir o preço ao motorista, não depois.",
           "Confirme por escrito as condições comerciais: percentuais, prazos de repasse e o que acontece em caso de contestação ou estorno. As condições variam por fornecedor e por formato de operação."
         ]
       },
       {
-        "h": "5. Defina o preço com margem real",
+        "h": "6. Ajuste o preço depois de abrir",
         "p": [
-          "Exemplo fictício, sem valor de tabela: se a energia custa R$ 0,90/kWh na sua conta e as taxas somam cerca de 8% sobre a venda, um preço de R$ 2,00/kWh deixa cerca de R$ 0,94 de margem por kWh antes dos custos fixos. Os valores são inventados para mostrar a estrutura da conta.",
-          "Refaça o cálculo com a sua tarifa real da distribuidora, as taxas confirmadas e os custos fixos do ponto. Preço baixo demais inviabiliza a operação; preço alto demais afasta o motorista."
+          "O primeiro preço é uma aposta com base em conta. Depois de algumas semanas, compare o kWh vendido, o custo da energia no mês e a taxa de ocupação das vagas. Se o ponto enche em horário de pico e fica vazio fora dele, vale separar preço por horário; se ninguém para, o preço ou a divulgação precisam mudar.",
+          "Anote as mudanças de preço com a data: assim você consegue ver o efeito de cada ajuste em vez de mudar tudo de uma vez e não saber o que funcionou."
         ]
       },
       {
-        "h": "6. Organize a parte fiscal e as regras de uso",
+        "h": "7. Organize a parte fiscal e as regras de uso",
         "p": [
           "Cobrar pela recarga é uma atividade econômica. Em geral, o operador usa um CNPJ, verifica enquadramento fiscal e emissão de nota com um contador e confirma exigências locais com a prefeitura. A ANEEL permite a exploração comercial da recarga com preços livremente negociados.",
           "Este guia não substitui orientação jurídica, contábil ou técnica. Comunique as regras de uso no próprio ponto: preço, forma de pagamento, o que acontece com o valor não consumido e como pedir ajuda."
@@ -599,6 +612,10 @@ export const GUIAS: Guia[] = [
       {
         "q": "Posso cobrar pela recarga no meu comércio?",
         "a": "A ANEEL permite a exploração comercial da recarga com preços livremente negociados. Verifique CNPJ, enquadramento fiscal e exigências locais com um contador e a prefeitura."
+      },
+      {
+        "q": "Quanto cobrar por kWh pela recarga?",
+        "a": "Não existe preço oficial. Como referência de mercado, valores divulgados por fornecedores do setor em 2024 apontavam de R$ 1,50 a R$ 2,10 por kWh em pontos públicos no Brasil. O preço certo sai da sua conta: custo da energia, parcela do investimento, taxas e margem."
       },
       {
         "q": "Qual o melhor preço por kWh?",
@@ -622,7 +639,7 @@ export const GUIAS: Guia[] = [
       "href": "/#eletroposto",
       "label": "Ver plano Eletroposto"
     },
-    "updated": "novembro de 2026"
+    "updated": "dezembro de 2026"
   },
   {
     "slug": "eletroposto-em-condominio-cobranca",
