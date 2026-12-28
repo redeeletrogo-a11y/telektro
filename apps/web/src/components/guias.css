@@ -18,8 +18,8 @@
 .gd-related a { color:var(--lp-acc); text-decoration:underline; font-size:16px; }
 
 /* Tabelas dentro dos guias (comparações de cobrança, planos e custos). */
-.gd-table-wrap { overflow-x:auto; margin:8px 0 18px; }
-.gd-table { width:100%; min-width:620px; border-collapse:collapse; font-size:15px; }
+.gd-table-wrap { overflow-x:auto; margin:8px 0 18px; width:min(88vw, 840px); max-width:none; }
+.gd-table { width:100%; min-width:560px; border-collapse:collapse; font-size:15px; }
 .gd-table caption { caption-side:top; text-align:left; color:var(--lp-mut); font-size:13px; padding:0 0 8px; }
 .gd-table th, .gd-table td { border:1px solid var(--lp-line); padding:10px 12px; text-align:left; vertical-align:top; color:#cfdde1; }
 .gd-table th { background:var(--lp-card); font-size:14px; }
