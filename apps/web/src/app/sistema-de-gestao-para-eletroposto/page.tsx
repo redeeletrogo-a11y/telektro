@@ -98,26 +98,26 @@ export default function SistemaGestaoPage() {
 
           <h2>Serve para casa, condomínio e eletroposto</h2>
           <p>O mesmo sistema atende operações diferentes, com planos diferentes:</p>
-          <div className="gd-table-wrap"><table className="gd-table">
-            <caption>Planos publicados no site da Telektro em dezembro de 2026</caption>
+          <div style={{ overflowX: "auto", margin: "8px 0 18px" }}><table style={{ width: "100%", minWidth: 560, borderCollapse: "collapse", fontSize: 15, tableLayout: "fixed" }}>
+            <caption style={{ captionSide: "top", textAlign: "left", color: "var(--lp-mut)", fontSize: 13, padding: "0 0 8px" }}>Planos publicados no site da Telektro em dezembro de 2026</caption>
             <thead>
-              <tr><th>Operação</th><th>O que o plano cobre</th><th>Preço publicado</th></tr>
+              <tr>{["Operação","O que o plano cobre","Preço publicado"].map((h) => <th key={h} style={{ border: "1px solid #1d2f38", padding: "10px 12px", textAlign: "left", verticalAlign: "top", background: "#0e1a21", fontSize: 14, color: "#cfdde1" }}>{h}</th>)}</tr>
             </thead>
             <tbody>
               <tr>
-                <td>Residencial</td>
-                <td>Uma casa: iniciar, parar e acompanhar a recarga pelo celular, com histórico e kWh por sessão.</td>
-                <td>Grátis, cortesia da Telektro</td>
+                <td style={{ border: "1px solid #1d2f38", padding: "10px 12px", textAlign: "left", verticalAlign: "top", color: "#cfdde1", whiteSpace: "normal", overflowWrap: "anywhere" }}>Residencial</td>
+                <td style={{ border: "1px solid #1d2f38", padding: "10px 12px", textAlign: "left", verticalAlign: "top", color: "#cfdde1", whiteSpace: "normal", overflowWrap: "anywhere" }}>Uma casa: iniciar, parar e acompanhar a recarga pelo celular, com histórico e kWh por sessão.</td>
+                <td style={{ border: "1px solid #1d2f38", padding: "10px 12px", textAlign: "left", verticalAlign: "top", color: "#cfdde1", whiteSpace: "normal", overflowWrap: "anywhere" }}>Grátis, cortesia da Telektro</td>
               </tr>
               <tr>
-                <td>Condomínio</td>
-                <td>Vários carregadores e moradores em um painel, controle de acesso por morador e consumo em kWh por usuário.</td>
-                <td>R$ 199/mês até 5 carregadores; carregador extra R$ 19,90/mês</td>
+                <td style={{ border: "1px solid #1d2f38", padding: "10px 12px", textAlign: "left", verticalAlign: "top", color: "#cfdde1", whiteSpace: "normal", overflowWrap: "anywhere" }}>Condomínio</td>
+                <td style={{ border: "1px solid #1d2f38", padding: "10px 12px", textAlign: "left", verticalAlign: "top", color: "#cfdde1", whiteSpace: "normal", overflowWrap: "anywhere" }}>Vários carregadores e moradores em um painel, controle de acesso por morador e consumo em kWh por usuário.</td>
+                <td style={{ border: "1px solid #1d2f38", padding: "10px 12px", textAlign: "left", verticalAlign: "top", color: "#cfdde1", whiteSpace: "normal", overflowWrap: "anywhere" }}>R$ 199/mês até 5 carregadores; carregador extra R$ 19,90/mês</td>
               </tr>
               <tr>
-                <td>Eletroposto</td>
-                <td>Recarga pública por QR Code, pagamento por Pix ou cartão e relatórios de sessões e receita.</td>
-                <td>8% do faturamento bruto das recargas, sem mensalidade</td>
+                <td style={{ border: "1px solid #1d2f38", padding: "10px 12px", textAlign: "left", verticalAlign: "top", color: "#cfdde1", whiteSpace: "normal", overflowWrap: "anywhere" }}>Eletroposto</td>
+                <td style={{ border: "1px solid #1d2f38", padding: "10px 12px", textAlign: "left", verticalAlign: "top", color: "#cfdde1", whiteSpace: "normal", overflowWrap: "anywhere" }}>Recarga pública por QR Code, pagamento por Pix ou cartão e relatórios de sessões e receita.</td>
+                <td style={{ border: "1px solid #1d2f38", padding: "10px 12px", textAlign: "left", verticalAlign: "top", color: "#cfdde1", whiteSpace: "normal", overflowWrap: "anywhere" }}>8% do faturamento bruto das recargas, sem mensalidade</td>
               </tr>
             </tbody>
           </table></div>
