@@ -46,6 +46,15 @@ export default async function GuiaPage({ params }: { params: Promise<{ slug: str
               <h2>{s.h}</h2>
               {s.p.map((t) => <p key={t}>{t}</p>)}
               {s.list && <ul>{s.list.map((i) => <li key={i}>{i}</li>)}</ul>}
+              {s.table && (
+                <div style={{ overflowX: "auto", margin: "8px 0 18px" }}>
+                  <table style={{ width: "100%", minWidth: 560, borderCollapse: "collapse", fontSize: 15, tableLayout: "fixed" }}>
+                    {s.table.caption && <caption style={{ captionSide: "top", textAlign: "left", color: "var(--lp-mut)", fontSize: 13, padding: "0 0 8px" }}>{s.table.caption}</caption>}
+                    <thead><tr>{s.table.head.map((h) => <th key={h} style={{ border: "1px solid #1d2f38", padding: "10px 12px", textAlign: "left", verticalAlign: "top", background: "#0e1a21", fontSize: 14, color: "#cfdde1" }}>{h}</th>)}</tr></thead>
+                    <tbody>{s.table.rows.map((row) => <tr key={row.join("|")}>{row.map((cell, index) => <td key={index} style={{ border: "1px solid #1d2f38", padding: "10px 12px", textAlign: "left", verticalAlign: "top", color: "#cfdde1", whiteSpace: "normal", overflowWrap: "anywhere", fontWeight: index === 0 ? 600 : 400 }}>{cell}</td>)}</tr>)}</tbody>
+                  </table>
+                </div>
+              )}
             </section>
           ))}
           <h2>Perguntas frequentes</h2>
