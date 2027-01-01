@@ -48,7 +48,10 @@ export async function getPointInfo(code: string): Promise<PointInfo | null> {
   const now = Date.now();
   const valid = (tariffs ?? []).filter((t) => new Date(t.valid_from).getTime() <= now && (!t.valid_until || new Date(t.valid_until).getTime() > now) && (t.site_id === null || t.site_id === charger.site_id));
   const tariff = valid.find((t) => t.site_id === charger.site_id) ?? valid[0] ?? null;
-  const fresh = charger.online && charger.last_heartbeat_at && new Date(charger.last_heartbeat_at).getTime() > now - 75_000;
+  // O gateway grava o heartbeat no banco no maximo a cada 120 s (ate 150 s) para economizar trafego, entao o
+  // ultimo heartbeat pode ter ate ~2,5 min. Com janela de 75 s a pagina anunciava "sem comunicacao" em boa
+  // parte do tempo com o carregador online. 180 s e o mesmo limite que o banco usa para marcar offline.
+  const fresh = charger.online && charger.last_heartbeat_at && new Date(charger.last_heartbeat_at).getTime() > now - 180_000;
   const status = String(connector?.status ?? charger.status);
   let reason: string | null = null;
   if (!tariff) reason = "Este ponto ainda não tem tarifa definida.";
@@ -94,7 +97,7 @@ export async function createEletropostoPayment(args: { code: string; name: strin
   const method = args.card ? "card" : "pix";
   if (args.card && (!cardTokenPattern.test(args.card.token) || !cardMethodPattern.test(args.card.paymentMethodId))) return { error: "Dados do cartão inválidos. Tente de novo." };
   const supabase = serviceClient();
-  // Janela de frescor do heartbeat mais curta que a do banco (180 s): evita aceitar Pix com carregador recém-caído.
+  // Mesma janela de frescor do heartbeat da pagina (180 s): evita aceitar Pix com carregador recem-caido.
   const pre = await getPointInfo(args.code).catch(() => null);
   if (pre && !pre.available && pre.reason) return { error: pre.reason };
   const { data, error } = await supabase.rpc("eletroposto_create_payment", { p_code: args.code, p_name: args.name, p_email: args.email, p_phone: args.phone, p_amount: args.amount, p_ip_hash: args.ipHash, ...(method === "card" ? { p_method: "card" } : {}) });
