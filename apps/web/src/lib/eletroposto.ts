@@ -319,6 +319,8 @@ export type PublicStatus = {
   method: "pix" | "card"; cardLast4: string | null; cardBrand: string | null;
   // Devolucao/captura travou e sera tentada de novo; motivo da falha para explicar ao cliente (so valores fixos, nunca texto interno).
   refundDelayed: boolean; failure: "start" | "connection_lost" | null;
+  // Recarga pausada esperando o carregador voltar (queda de energia ou internet): nada foi liquidado.
+  paused: boolean; pauseReason: string | null; resumeUntil: string | null; canResume: boolean; canEnd: boolean;
   // Dados do comprovante (so leitura; nada interno do gateway).
   startedAt: string | null; endedAt: string | null; paidAt: string | null; connectorId: number | null; pointCode: string | null; receiptNo: string;
   serverNow: string;
@@ -337,11 +339,19 @@ export async function getPublicStatus(token: string, advance = true): Promise<Pu
   const { data: charger } = await supabase.from("chargers").select("charge_point_id").eq("id", p.charger_id).maybeSingle();
   let lostConnection = false;
   let startedAt: string | null = null; let endedAt: string | null = null;
-  if (p.session_id && ["settling", "settled"].includes(p.status)) {
-    const { data: s } = await supabase.from("sessions").select("stop_reason, started_at, ended_at").eq("id", p.session_id).maybeSingle();
-    lostConnection = s?.stop_reason === "OrphanTimeout";
-    startedAt = s?.started_at ?? null; endedAt = s?.ended_at ?? null;
+  let paused = false; let pauseReason: string | null = null; let resumeUntil: string | null = null;
+  if (p.session_id) {
+    const { data: s } = await supabase.from("sessions").select("stop_reason, started_at, ended_at, pause_started_at, pause_reason, resume_window_until").eq("id", p.session_id).maybeSingle();
+    if (s) {
+      // OrphanTimeout: o carregador sumiu. ResumeTimeout: a janela de retomada venceu sem o carregador voltar.
+      lostConnection = s.stop_reason === "OrphanTimeout" || s.stop_reason === "ResumeTimeout";
+      startedAt = s.started_at ?? null; endedAt = s.ended_at ?? null;
+      paused = Boolean(s.pause_started_at) && !s.ended_at;
+      pauseReason = s.pause_reason ?? null;
+      resumeUntil = s.resume_window_until ?? null;
+    }
   }
+  const windowOpen = resumeUntil ? new Date(resumeUntil).getTime() > Date.now() : false;
   const { data: pt } = p.point_id ? await supabase.from("eletroposto_points").select("public_code").eq("id", p.point_id).maybeSingle() : { data: null };
   const startFailed = ["start_rejected", "start_timeout", "cannot_start"].includes(String(p.refund_reason));
   const kwh = p.energy_wh === null ? null : Number(p.energy_wh) / 1000;
@@ -355,9 +365,26 @@ export async function getPublicStatus(token: string, advance = true): Promise<Pu
     method: p.payment_method === "card" ? "card" : "pix", cardLast4: p.card_last4 ?? null, cardBrand: p.card_brand ?? null,
     refundDelayed: p.status === "settling" && Boolean(p.needs_attention) && ["refund_failed", "card_capture_failed"].includes(String(p.attention_reason)),
     failure: startFailed ? "start" : lostConnection ? "connection_lost" : null,
+    paused, pauseReason, resumeUntil,
+    canResume: paused && p.status === "charging" && windowOpen,
+    canEnd: paused && p.status === "charging",
     startedAt, endedAt, paidAt: p.paid_at ?? null, connectorId: p.connector_id ?? null, pointCode: pt?.public_code ?? null,
     receiptNo: token.slice(0, 8).toUpperCase(), serverNow: new Date().toISOString(),
   };
+}
+
+// Cliente voltou e o automatico nao conseguiu: pede a retomada agora (mesma idTag do pagamento).
+export async function requestResume(token: string): Promise<string> {
+  if (!tokenPattern.test(token)) return "not_charging";
+  const { data } = await serviceClient().rpc("eletroposto_request_resume", { p_token: token });
+  return String(data ?? "not_charging");
+}
+
+// Cliente desiste de esperar: encerra a recarga pausada e devolve a sobra na hora.
+export async function endHold(token: string): Promise<string> {
+  if (!tokenPattern.test(token)) return "not_charging";
+  const { data } = await serviceClient().rpc("eletroposto_end_hold", { p_token: token });
+  return String(data ?? "not_charging");
 }
 
 export async function requestStop(token: string): Promise<string> {

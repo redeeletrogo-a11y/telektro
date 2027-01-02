@@ -25,6 +25,18 @@ import { createSettlementRequester, createSettlementWatcher, type PendingSettlem
 import { createBreakerRuntime } from "./breakers.js";
 import { createBreakerDriver } from "./tuya.js";
 import { canStart, gateStartByCapacity } from "./capacity.js";
+import {
+  connectorIsFree,
+  effectiveSegmentStart,
+  holdReason,
+  offsetAfterSegment,
+  resumeDecision,
+  resumeProbeMs,
+  resumeWindowEnd,
+  resumeWindowMinutes,
+  sessionEndMeterWh,
+  shouldHoldStop,
+} from "./resume.js";
 
 type ChargerRecord = {
   id: string;
@@ -72,6 +84,11 @@ const settlementWatchMs = readMsEnv(process.env.OCPP_SETTLEMENT_WATCH_MS, 180_00
 // Grava o heartbeat no banco no maximo a cada 120 s por carregador (a web marca offline so depois de 180 s sem heartbeat).
 const heartbeatPersistMs = readMsEnv(process.env.OCPP_HEARTBEAT_PERSIST_MS, 120_000, 60_000, 150_000);
 const heartbeatPersistedAt = new Map<string, number>();
+// Retomada de recarga: janela de espera depois de uma queda e quanto esperar apos a reconexao para tentar de novo.
+const resumeMinutes = resumeWindowMinutes(process.env.OCPP_RESUME_WINDOW_MINUTES);
+const resumeProbeDelayMs = resumeProbeMs(process.env.OCPP_RESUME_PROBE_MS);
+// Quando a conexao atual do carregador foi aberta: uma parada ambigua logo apos reconectar e fila do reboot.
+const connectedAt = new Map<string, number>();
 const expireDue = createThrottle(30_000);
 let startupRecoveryComplete = false;
 
@@ -219,6 +236,7 @@ sockets.on("connection", (websocket: WebSocket, request) => {
   const charger = socketChargers.get(websocket) ?? null;
   if (charger) chargerConnections.set(charger.id, { chargePointId, websocket, credentialHash: charger.ocpp_credential_hash, insecure: insecureSockets.has(websocket) });
   if (charger) commandPollGate.boost();
+  if (charger) { connectedAt.set(charger.id, Date.now()); scheduleResumeProbe(charger); }
   if (charger && registry) void Promise.resolve(registry.from("chargers").update({ last_transport: insecureSockets.has(websocket) ? "ws" : "wss" }).eq("id", charger.id)).then(({ error }) => { if (error) reportPersistenceFailure("last_transport", chargePointId, error); });
   void setOnline(charger, true).catch((error) => reportPersistenceFailure("connect", chargePointId, error));
   if (insecureSockets.has(websocket)) {
@@ -242,6 +260,7 @@ sockets.on("connection", (websocket: WebSocket, request) => {
       connections.delete(chargePointId);
       if (charger && chargerConnections.get(charger.id)?.websocket === websocket) chargerConnections.delete(charger.id);
       if (charger) heartbeatPersistedAt.delete(charger.id);
+      if (charger) connectedAt.delete(charger.id);
       void setOffline(charger).catch((error) => reportPersistenceFailure("disconnect", chargePointId, error));
     }
     console.info(JSON.stringify({ event: "ocpp.disconnected", chargePointId }));
@@ -366,11 +385,17 @@ async function persistCall(charger: ChargerRecord | null, action: string, payloa
     if (parsed.connectorId <= 1) chargerUpdate.status = parsed.status;
     const { error } = await registry.from("chargers").update(chargerUpdate).eq("id", charger.id);
     if (error) throw error;
+    // Conector livre durante a pausa = o cabo saiu: encerra e devolve a sobra na hora.
+    await handleConnectorStatus(charger, parsed.connectorId, parsed.status);
     return {};
   }
 
   if (action === "StartTransaction") {
     const parsed = StartTransactionSchema.parse(payload);
+    // Continuacao de uma recarga segurada (queda de energia/internet): mesma sessao, mesmo pagamento,
+    // mesmo transactionId. Vale antes de qualquer outra checagem porque o grant do QR ja pode ter expirado.
+    const continuation = await continueHeldSession(charger, parsed);
+    if (continuation !== null) return continuation;
     const { data: connectorRows, error: connectorError } = await registry.from("connectors")
       .select("connector_id").eq("charger_id", charger.id);
     if (connectorError) throw connectorError;
@@ -433,7 +458,7 @@ async function persistCall(charger: ChargerRecord | null, action: string, payloa
 
   if (action === "StopTransaction") {
     const parsed = StopTransactionSchema.parse(payload);
-    const { data: session, error: findError } = await registry.from("sessions").select("id, start_meter_wh, started_at")
+    const { data: session, error: findError } = await registry.from("sessions").select("id, start_meter_wh, started_at, connector_id, ocpp_transaction_id, segment_start_meter_wh, meter_offset_wh, id_tag")
       .eq("charger_id", charger.id).eq("ocpp_transaction_id", parsed.transactionId).is("ended_at", null).maybeSingle();
     if (findError) throw findError;
     if (!session) {
@@ -448,6 +473,12 @@ async function persistCall(charger: ChargerRecord | null, action: string, payloa
         return { idTagInfo: { status: "Accepted" } };
       }
       return { idTagInfo: { status: "Invalid" } };
+    }
+    // Queda de energia ou de conexao: segura a sessao em vez de encerrar e liquidar na hora.
+    const connectionAgeMs = Date.now() - (connectedAt.get(charger.id) ?? 0);
+    if (shouldHoldStop({ reason: parsed.reason, connectionAgeMs })) {
+      await holdSession(charger, session, parsed);
+      return { idTagInfo: { status: "Accepted" } };
     }
     if (session.start_meter_wh !== null && parsed.meterStop < Number(session.start_meter_wh)) {
       throw new Error("Invalid StopTransaction: meterStop is lower than StartTransaction meterStart");
@@ -473,10 +504,11 @@ async function persistCall(charger: ChargerRecord | null, action: string, payloa
   if (action === "MeterValues") {
     const parsed = MeterValuesSchema.parse(payload);
     let sessionId: string | null = null;
+    let pausedSessionId: string | null = null;
     let startMeterWh: number | null = null;
     let previousRegisterWh: number | null = null;
     if (parsed.transactionId !== undefined) {
-      const { data: session, error } = await registry.from("sessions").select("id, connector_id, start_meter_wh")
+      const { data: session, error } = await registry.from("sessions").select("id, connector_id, start_meter_wh, segment_start_meter_wh, segment_started_at, pause_started_at")
         .eq("charger_id", charger.id).eq("ocpp_transaction_id", parsed.transactionId)
         .order("started_at", { ascending: false }).limit(1).maybeSingle();
       if (error) throw error;
@@ -484,12 +516,21 @@ async function persistCall(charger: ChargerRecord | null, action: string, payloa
       const transactionError = meterTransactionError(session, parsed.transactionId, parsed.connectorId);
       if (transactionError) throw new Error(`Invalid MeterValues: ${transactionError}`);
       sessionId = session.id;
-      startMeterWh = session.start_meter_wh === null ? null : Number(session.start_meter_wh);
-      const { data: latestRegister, error: latestRegisterError } = await registry.from("meter_values")
+      if ((session as { pause_started_at?: string | null }).pause_started_at) pausedSessionId = session.id;
+      // Depois de um reboot o registro pode recomecar do zero: o piso da leitura e o inicio do trecho atual.
+      startMeterWh = effectiveSegmentStart(
+        session.start_meter_wh === null ? null : Number(session.start_meter_wh),
+        session.segment_start_meter_wh === null || session.segment_start_meter_wh === undefined ? null : Number(session.segment_start_meter_wh),
+      );
+      // A regressao so vale dentro do trecho atual: entre trechos o numero pode cair de proposito.
+      let latestQuery = registry.from("meter_values")
         .select("value, unit")
         .eq("session_id", session.id)
         .eq("measurand", "Energy.Active.Import.Register")
-        .eq("requires_review", false)
+        .eq("requires_review", false);
+      const segmentSince = (session as { segment_started_at?: string | null }).segment_started_at;
+      if (segmentSince) latestQuery = latestQuery.gte("sampled_at", segmentSince);
+      const { data: latestRegister, error: latestRegisterError } = await latestQuery
         .order("sampled_at", { ascending: false })
         .limit(1)
         .maybeSingle();
@@ -534,6 +575,8 @@ async function persistCall(charger: ChargerRecord | null, action: string, payloa
     if (!readings.length) throw new Error("Invalid MeterValues: no readings");
     const { error } = await registry.from("meter_values").insert(readings);
     if (error) throw error;
+    // Chegou leitura da transacao segurada: a carga voltou (sozinha ou pelo nosso comando), a pausa acabou.
+    if (sessionId && pausedSessionId === sessionId) await clearSessionPause(sessionId);
     return {};
   }
 
@@ -1076,7 +1119,168 @@ async function closeOrphanSessions() {
       console.warn(JSON.stringify({ event: "ocpp.orphan_sessions_closed", count: Number(data) }));
       settlement.request();
     }
+    // Sessoes seguradas tambem sao reavaliadas no ciclo: cobre o caso do gateway ter reiniciado no meio da pausa.
+    for (const connection of chargerConnections.values()) {
+      const connected = socketChargers.get(connection.websocket);
+      if (connected) await evaluateHeldSessions(connected).catch((error) => reportPersistenceFailure("resume_sweep", connected.id, error));
+    }
   } finally { closingOrphans = false; }
+}
+
+
+// ---- Retomada de recarga depois de queda (energia ou internet) ----
+// OCPP 1.6 nao tem retomada: o carregador reinicia, manda StopTransaction (PowerLoss/Reboot) ou some.
+// Em vez de encerrar e liquidar na hora, a sessao fica pausada por uma janela e tenta continuar de onde parou.
+
+type HeldSessionRow = {
+  id: string; connector_id: number; ocpp_transaction_id: number | null; start_meter_wh: number | null;
+  segment_start_meter_wh: number | null; meter_offset_wh: number | null; id_tag: string | null;
+  resume_window_until: string | null; resume_attempts: number | null;
+};
+
+async function findHeldSession(chargerId: string, connectorId: number): Promise<HeldSessionRow | null> {
+  if (!registry) return null;
+  const { data, error } = await registry.from("sessions")
+    .select("id, connector_id, ocpp_transaction_id, start_meter_wh, segment_start_meter_wh, meter_offset_wh, id_tag, resume_window_until, resume_attempts")
+    .eq("charger_id", chargerId).eq("connector_id", connectorId).is("ended_at", null)
+    .not("resume_window_until", "is", null).maybeSingle();
+  if (error) throw error;
+  return (data as HeldSessionRow | null) ?? null;
+}
+
+// Inicio de transacao que continua uma recarga segurada: responde com o MESMO transactionId (o id e do
+// sistema, o carregador passa a usar o que devolvemos) e abre um trecho novo de medicao.
+async function continueHeldSession(
+  charger: ChargerRecord,
+  parsed: { connectorId: number; idTag: string; meterStart: number },
+): Promise<Record<string, unknown> | null> {
+  if (!registry) return null;
+  const held = await findHeldSession(charger.id, parsed.connectorId);
+  if (!held || !held.id_tag || held.id_tag !== parsed.idTag || held.ocpp_transaction_id === null) return null;
+  const until = held.resume_window_until ? Date.parse(held.resume_window_until) : 0;
+  if (!until || until <= Date.now()) return null;
+  const { error } = await registry.from("sessions").update({
+    segment_start_meter_wh: parsed.meterStart,
+    segment_started_at: new Date().toISOString(),
+    pause_started_at: null,
+    pause_reason: null,
+    resume_window_until: null,
+    resume_attempts: 0,
+    last_resume_command_id: null,
+  }).eq("id", held.id);
+  if (error) throw error;
+  idTagGrants.delete(parsed.idTag);
+  console.info(JSON.stringify({ event: "ocpp.session_resumed", chargerId: charger.id, sessionId: held.id, transactionId: held.ocpp_transaction_id }));
+  return { transactionId: Number(held.ocpp_transaction_id), idTagInfo: { status: "Accepted" } };
+}
+
+// Segura a sessao: soma o trecho que acabou, fecha o trecho atual e abre a janela de retomada.
+async function holdSession(
+  charger: ChargerRecord,
+  session: { id: string; start_meter_wh: number | null; segment_start_meter_wh: number | null; meter_offset_wh: number | null },
+  parsed: { reason?: string | null; meterStop: number },
+) {
+  if (!registry) return;
+  const offset = offsetAfterSegment({
+    startMeterWh: session.start_meter_wh === null ? null : Number(session.start_meter_wh),
+    segmentStartMeterWh: session.segment_start_meter_wh === null ? null : Number(session.segment_start_meter_wh),
+    meterOffsetWh: session.meter_offset_wh === null ? null : Number(session.meter_offset_wh),
+    meterStopWh: parsed.meterStop,
+  });
+  const reason = holdReason(parsed.reason);
+  const { error } = await registry.from("sessions").update({
+    pause_started_at: new Date().toISOString(),
+    pause_reason: reason,
+    resume_window_until: resumeWindowEnd(Date.now(), resumeMinutes),
+    meter_offset_wh: offset,
+    segment_start_meter_wh: null,
+    resume_attempts: 0,
+    last_resume_command_id: null,
+  }).eq("id", session.id).is("ended_at", null);
+  if (error) { reportPersistenceFailure("hold_session", charger.id, error); return; }
+  console.warn(JSON.stringify({ event: "ocpp.session_held", chargerId: charger.id, sessionId: session.id, reason, windowMinutes: resumeMinutes }));
+}
+
+// A carga voltou: encerra a pausa e deixa a sessao seguir no mesmo pagamento.
+async function clearSessionPause(sessionId: string) {
+  if (!registry) return;
+  const { error } = await registry.from("sessions")
+    .update({ pause_started_at: null, pause_reason: null, resume_window_until: null })
+    .eq("id", sessionId).is("ended_at", null);
+  if (error) reportPersistenceFailure("clear_pause", sessionId, error);
+}
+
+// Encerra uma sessao segurada agora (cabo removido, cliente desistiu, carregador nunca voltou) e liquida.
+async function closeHeldSession(charger: ChargerRecord, sessionId: string, stopReason: string) {
+  if (!registry) return;
+  const { data: session, error } = await registry.from("sessions")
+    .select("id, start_meter_wh, segment_start_meter_wh, meter_offset_wh")
+    .eq("id", sessionId).is("ended_at", null).maybeSingle();
+  if (error) { reportPersistenceFailure("close_held_session", charger.id, error); return; }
+  if (!session) return;
+  const { data: last } = await registry.from("meter_values")
+    .select("value, unit").eq("session_id", sessionId)
+    .eq("measurand", "Energy.Active.Import.Register")
+    .order("sampled_at", { ascending: false }).limit(1).maybeSingle();
+  const endWh = sessionEndMeterWh({
+    startMeterWh: session.start_meter_wh === null ? null : Number(session.start_meter_wh),
+    segmentStartMeterWh: session.segment_start_meter_wh === null ? null : Number(session.segment_start_meter_wh),
+    meterOffsetWh: session.meter_offset_wh === null ? null : Number(session.meter_offset_wh),
+    lastRegisterWh: last ? energyRegisterWh(Number(last.value), String(last.unit ?? "Wh")) : null,
+  });
+  const { error: updateError } = await registry.from("sessions").update({
+    ended_at: new Date().toISOString(),
+    end_meter_wh: endWh,
+    stop_reason: stopReason,
+    pause_started_at: null,
+    pause_reason: null,
+    resume_window_until: null,
+  }).eq("id", sessionId).is("ended_at", null);
+  if (updateError) { reportPersistenceFailure("close_held_session", charger.id, updateError); return; }
+  console.warn(JSON.stringify({ event: "ocpp.held_session_closed", chargerId: charger.id, sessionId, stopReason }));
+  settlement.request();
+}
+
+// Status do conector durante a pausa: cabo fora encerra e devolve a sobra; carregando retoma a sessao.
+async function handleConnectorStatus(charger: ChargerRecord, connectorId: number, status: string) {
+  if (!registry) return;
+  const held = await findHeldSession(charger.id, connectorId);
+  if (!held) return;
+  if (connectorIsFree(status)) { await closeHeldSession(charger, held.id, "EVDisconnected"); return; }
+  if (status === "Charging") await clearSessionPause(held.id);
+}
+
+// Depois da reconexao, espera o carregador terminar o boot e decide o que fazer com a sessao segurada.
+function scheduleResumeProbe(charger: ChargerRecord) {
+  setTimeout(() => {
+    void evaluateHeldSessions(charger).catch((error) => reportPersistenceFailure("resume_probe", charger.id, error));
+  }, resumeProbeDelayMs).unref();
+}
+
+async function evaluateHeldSessions(charger: ChargerRecord) {
+  if (!registry) return;
+  const { data, error } = await registry.from("sessions")
+    .select("id, connector_id, resume_window_until, resume_attempts")
+    .eq("charger_id", charger.id).is("ended_at", null).not("resume_window_until", "is", null);
+  if (error) { reportPersistenceFailure("resume_evaluate", charger.id, error); return; }
+  const now = Date.now();
+  for (const row of data ?? []) {
+    const until = row.resume_window_until ? Date.parse(String(row.resume_window_until)) : 0;
+    // Janela vencida: quem fecha e a varredura de sessoes orfas (SQL), com a ultima leitura.
+    if (!until || until <= now) continue;
+    const { data: connector } = await registry.from("connectors").select("status")
+      .eq("charger_id", charger.id).eq("connector_id", row.connector_id).maybeSingle();
+    const decision = resumeDecision({
+      connectorStatus: connector?.status ?? null,
+      resumeAttempts: Number(row.resume_attempts ?? 0),
+      windowOpen: true,
+    });
+    if (decision === "close") { await closeHeldSession(charger, String(row.id), "EVDisconnected"); continue; }
+    if (decision !== "resume") continue;
+    const { error: resumeError } = await registry.rpc("telektro_resume_session", { p_session_id: row.id });
+    if (resumeError) { reportPersistenceFailure("resume_session", charger.id, resumeError); continue; }
+    console.info(JSON.stringify({ event: "ocpp.resume_requested", chargerId: charger.id, sessionId: row.id }));
+  }
 }
 
 // Liquida sozinho pagamentos parados em "starting"/"settling" (ex.: inicio rejeitado), sem depender da pagina do cliente.

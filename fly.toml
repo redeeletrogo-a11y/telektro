@@ -10,6 +10,9 @@ kill_timeout = "30s"
   NODE_ENV = "production"
   OCPP_GATEWAY_PORT = "9000"
   OCPP_HEARTBEAT_INTERVAL_SECONDS = "60"
+  # Janela de retomada depois de queda de energia/internet (min) e espera apos a reconexao antes do comando.
+  OCPP_RESUME_WINDOW_MINUTES = "60"
+  OCPP_RESUME_PROBE_MS = "30000"
 
 # Port 443: normal wss/https -> gateway on 9000 (health check on /health).
 [[services]]

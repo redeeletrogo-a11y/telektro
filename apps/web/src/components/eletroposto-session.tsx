@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BatteryCharging, Car, Clock, Copy, Info, ReceiptText, ShieldCheck, Zap } from "lucide-react";
-import { eletropostoStatus, eletropostoStop } from "@/app/carregar/actions";
+import { eletropostoEndHold, eletropostoResume, eletropostoStatus, eletropostoStop } from "@/app/carregar/actions";
 import type { PublicStatus } from "@/lib/eletroposto";
 import { ACTIVE_STATUSES, clearActiveSession, saveActiveSession } from "@/lib/eletroposto-resume";
 import { brl, dateTime, duration, kwhText, maxKwh } from "@/lib/eletroposto-format";
@@ -14,6 +14,15 @@ export function SessionView({ token, initial }: { token: string; initial: Public
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  // Relogio local para a contagem da janela de retomada (o servidor manda o horario dele).
+  const [now, setNow] = useState(Date.now());
+  const [mountedAt] = useState(() => Date.now());
+  useEffect(() => {
+    if (!s.paused) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [s.paused]);
   useEffect(() => {
     if (FINAL.includes(s.status)) return;
     const timer = window.setInterval(async () => {
@@ -31,6 +40,24 @@ export function SessionView({ token, initial }: { token: string; initial: Public
 
   async function copyLink() {
     try { await navigator.clipboard.writeText(`${window.location.origin}/carregar/pagamento/${token}`); setLinkCopied(true); } catch { setLinkCopied(false); }
+  }
+
+  async function resume() {
+    setBusy(true);
+    const { result } = await eletropostoResume(token).catch(() => ({ result: "error" }));
+    setBusy(false);
+    setMessage(result === "queued" || result === "already_queued"
+      ? "Pedido enviado. Assim que o carregador responder, a recarga continua de onde parou."
+      : result === "throttled" ? "Já pedimos agora há pouco. Aguarde alguns segundos."
+      : result === "window_expired" ? "O tempo de espera terminou. Estamos fechando a recarga e devolvendo a sobra."
+      : "Não foi possível retomar agora. Vamos continuar tentando.");
+  }
+
+  async function endNow() {
+    setBusy(true);
+    const { result } = await eletropostoEndHold(token).catch(() => ({ result: "error" }));
+    setBusy(false);
+    setMessage(result === "ended" ? "Recarga encerrada. Calculando o comprovante." : "Não foi possível encerrar agora. Tente de novo em instantes.");
   }
 
   async function stop() {
@@ -75,7 +102,30 @@ export function SessionView({ token, initial }: { token: string; initial: Public
         <p><ShieldCheck size={16} aria-hidden="true"/> Você paga apenas o consumo realizado.</p></div>
       <div className="ep-info"><Info size={18} aria-hidden="true"/><p>{back}</p></div>
     </div>}
-    {s.status === "charging" && <div className="ep-pixscreen">
+    {s.status === "charging" && s.paused && (() => {
+      const server = new Date(s.serverNow).getTime();
+      const until = s.resumeUntil ? new Date(s.resumeUntil).getTime() : 0;
+      const leftMs = until ? Math.max(0, until - (server + (now - mountedAt))) : 0;
+      const leftMin = Math.ceil(leftMs / 60000);
+      const limit = s.resumeUntil ? new Date(s.resumeUntil).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : null;
+      return <div className="ep-pixscreen">
+        <p className="eyebrow">RECARGA PAUSADA</p>
+        <h1>O carregador perdeu a conexão</h1>
+        <p className="login-description">{s.pauseReason === "power_loss" ? "Faltou energia no ponto." : "A comunicação com o carregador caiu."} Estamos tentando retomar sozinhas{limit ? ` até ${limit}` : ""}. Você não paga de novo: o valor {card ? "reservado" : "pago"} continua valendo.</p>
+        <div className="ep-tiles">
+          <div><span>Consumo até aqui</span><strong>{kwhText(s.kwh)}</strong></div>
+          <div><span>Valor utilizado</span><strong>{brl(spent)}</strong><small>de {brl(s.cap)}</small></div>
+          <div><span>Espera restante</span><strong>{leftMin > 0 ? `${leftMin} min` : "acabando"}</strong><small>para retomar</small></div>
+        </div>
+        {s.canResume && <button className="ep-primary" type="button" onClick={resume} disabled={busy}>{busy ? "Pedindo..." : "Continuar recarga agora"}</button>}
+        {s.canEnd && <button className="secondary-button" type="button" onClick={endNow} disabled={busy}>Não vou continuar</button>}
+        {message && <small className="field-help" role="status">{message}</small>}
+        <div className="ep-info"><Info size={18} aria-hidden="true"/><p>Se o carregador não voltar a tempo, fechamos a recarga com o que já foi medido e {card ? "liberamos o restante da reserva" : "devolvemos a sobra no mesmo Pix"}. Nada é cobrado a mais.</p></div>
+        <div className="ep-keep"><button className="secondary-button" type="button" onClick={copyLink}><Copy size={16} aria-hidden="true"/> {linkCopied ? "Link copiado" : "Copiar link da recarga"}</button>
+          <small className="field-help">Guarde este link. Se fechar a página, abra-o de novo para acompanhar.</small></div>
+      </div>;
+    })()}
+    {s.status === "charging" && !s.paused && <div className="ep-pixscreen">
       <p className="eyebrow">CARREGANDO</p>
       <div className="ep-ring" style={{ background: `conic-gradient(#3ee0a8 ${pct * 3.6}deg, rgb(255 255 255 / 16%) 0)` }}><div><BatteryCharging size={22} aria-hidden="true"/><strong>{s.kwh === null ? "..." : s.kwh.toFixed(2).replace(".", ",")}</strong><span>kWh</span></div></div>
       <div className="ep-tiles">
@@ -87,14 +137,14 @@ export function SessionView({ token, initial }: { token: string; initial: Public
       {s.canStop && <button className="secondary-button" type="button" onClick={stop}>Parar recarga</button>}
       {message && <small className="field-help" role="status">{message}</small>}
     </div>}
-    {s.status === "settling" && <><p className="eyebrow">{s.refundDelayed ? "DEVOLUÇÃO PENDENTE" : "FINALIZANDO"}</p><h1>{s.refundDelayed ? "Ainda não conseguimos concluir" : "Calculando seu comprovante"}</h1><p className="login-description">{s.failure === "connection_lost" ? "A conexão com o carregador caiu, então fechamos a recarga com o último consumo medido. " : ""}{s.refundDelayed ? (s.method === "card" ? "A cobrança do consumo no cartão ainda não foi concluída." : `A devolução de ${brl(s.refund)} ainda não foi concluída.`) + " Vamos tentar de novo sozinhos. Guarde este link; se não resolver em 1 dia útil, fale com o suporte." : s.method === "card" ? "Estamos cobrando só o consumo e liberando o restante da reserva." : s.refund && s.refund > 0 ? `Estamos devolvendo ${brl(s.refund)} no Pix. Isso leva alguns minutos.` : "Estamos fechando a recarga."}</p></>}
+    {s.status === "settling" && <><p className="eyebrow">{s.refundDelayed ? "DEVOLUÇÃO PENDENTE" : "FINALIZANDO"}</p><h1>{s.refundDelayed ? "Ainda não conseguimos concluir" : "Calculando seu comprovante"}</h1><p className="login-description">{s.failure === "connection_lost" ? "A recarga foi interrompida por queda de energia ou de conexão, então fechamos com o último consumo medido. " : ""}{s.refundDelayed ? (s.method === "card" ? "A cobrança do consumo no cartão ainda não foi concluída." : `A devolução de ${brl(s.refund)} ainda não foi concluída.`) + " Vamos tentar de novo sozinhos. Guarde este link; se não resolver em 1 dia útil, fale com o suporte." : s.method === "card" ? "Estamos cobrando só o consumo e liberando o restante da reserva." : s.refund && s.refund > 0 ? `Estamos devolvendo ${brl(s.refund)} no Pix. Isso leva alguns minutos.` : "Estamos fechando a recarga."}</p></>}
     {s.status === "settled" && s.failure === "start" && <>
       <p className="eyebrow">FALHA AO INICIAR</p><h1>O carregador não iniciou</h1>
       <p className="login-description">Nada foi cobrado. {s.method === "card" ? "A reserva no cartão foi cancelada e o limite volta em breve." : `Devolvemos ${brl(s.refund)} no mesmo Pix.`} Confira o encaixe do cabo e escaneie o QR de novo.</p>
     </>}
     {s.status === "settled" && s.failure !== "start" && <div className="ep-pixscreen">
       <p className="eyebrow">CONCLUÍDO</p><h1>{s.charged === 0 ? "Nada foi cobrado" : "Recarga finalizada"}</h1>
-      {s.failure === "connection_lost" && <p className="login-description">A conexão com o carregador caiu durante a recarga. Cobramos só o consumo medido até lá.</p>}
+      {s.failure === "connection_lost" && <p className="login-description">A recarga foi interrompida por queda de energia ou de conexão. Cobramos só o consumo medido até lá.</p>}
       <div className="ep-tiles">
         <div><span>Consumo total</span><strong>{kwhText(s.kwh)}</strong></div>
         <div><span>Valor cobrado</span><strong>{brl(s.charged)}</strong></div>
