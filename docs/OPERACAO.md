@@ -51,9 +51,30 @@ Taxa da plataforma: por ponto, `platform_fee_pix_pct` e `platform_fee_card_pct`,
 
 Casos: pago mas carregador offline ou conector ocupado = devolução total (`cannot_start`); início rejeitado ou sem sessão em 12 min = devolução total (`start_rejected`, `start_timeout`); medidor inconsistente = `review` (nada é cobrado sozinho); consumo acima do pago = cliente paga no máximo o valor pago; chargeback = `needs_attention` com `attention_reason = chargeback`.
 
-### 3.3 Sessão órfã
+### 3.3 Retomada depois de queda (energia ou internet)
 
-Se o carregador some no meio da recarga (sem StopTransaction), o gateway roda a cada 60 s a função `telektro_close_orphan_sessions`. Sessão sem sinal por `OCPP_ORPHAN_SESSION_MINUTES` (padrão 20, limites 5 a 240) é fechada com a última leitura de energia (`stop_reason = OrphanTimeout`), cobra-se o medido e devolve-se a sobra. Se o StopTransaction chegar depois, as colunas `late_stop_*` registram. Efeito de teste: inserir uma sessão com `started_at` antigo no banco já nasce fechada por esse mecanismo; ajuste `ended_at` e `started_at` depois do insert.
+Desde 2/1/2027 a sessão não é encerrada na hora quando o carregador some no meio da recarga. O gateway
+pausa a sessão (`sessions.pause_started_at`, `resume_window_until`) por `OCPP_RESUME_WINDOW_MINUTES`
+(padrão 60, 5 a 240) e tenta continuar de onde parou, no mesmo pagamento:
+
+- `StopTransaction` com motivo PowerLoss/Reboot/HardReset/SoftReset, ou sem motivo chegando logo depois de
+  reconectar, vira pausa em vez de liquidação.
+- Quando o carregador reconecta, o gateway espera `OCPP_RESUME_PROBE_MS` (padrão 30 s) e: se o conector
+  ficou `Available` (cabo saiu), encerra e liquida; se está com o cabo, chama `telektro_resume_session`
+  (RemoteStartTransaction com a mesma idTag do pagamento, chave `resume:<sessao>`, até 3 tentativas).
+- `StartTransaction` de continuação recebe o MESMO `transactionId` e abre um trecho novo de medição
+  (`segment_start_meter_wh`), porque o registro pode recomeçar do zero no reboot. A energia é a soma dos
+  trechos (`meter_offset_wh`) e o fim de sessão sai no mesmo padrão do início, então a liquidação não muda.
+- Na página do cliente aparecem "Continuar recarga agora" (`eletroposto_request_resume`) e
+  "Não vou continuar" (`eletroposto_end_hold`, encerra e devolve a sobra na hora).
+- Janela vencida: a varredura de órfãs fecha com `stop_reason = 'ResumeTimeout'` e liquida normal.
+
+SQL: `202701020039_retomada_recarga.sql` (docs/sql/07). Gateway: `src/resume.ts` + as ações StartTransaction,
+StopTransaction, MeterValues e StatusNotification em `src/index.ts`.
+
+### 3.3.1 Sessão órfã
+
+Se o carregador some no meio da recarga (sem StopTransaction) e não há janela de retomada aberta, o gateway roda a cada 300 s a função `telektro_close_orphan_sessions`. Sessão sem sinal por `OCPP_ORPHAN_SESSION_MINUTES` (padrão 20, limites 5 a 240) é fechada com a última leitura de energia (`stop_reason = OrphanTimeout`), cobra-se o medido e devolve-se a sobra. Se o StopTransaction chegar depois, as colunas `late_stop_*` registram. Efeito de teste: inserir uma sessão com `started_at` antigo no banco já nasce fechada por esse mecanismo; ajuste `ended_at` e `started_at` depois do insert.
 
 ### 3.3.1 Polling do gateway no Supabase (cota de egress e logs)
 Em 20/11/2026 o Supabase avisou que a org passou da cota grátis (egress 5,67 GB de 5 GB; log ingestion 5,3 GB de 1 GB no ciclo 28/10 a 28/11; carência até 20/12). O API Gateway do painel mostrou ~8,6 mil requests/h vindas do gateway: checagem de carregador removido a cada 1 s (~3,5 mil/h) e poll de comandos a cada 1,5 s (~2,4 mil/h). Agora:

@@ -3,7 +3,7 @@
 import type { CardDecline } from "@/lib/eletroposto-card-errors";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { createEletropostoPayment, getEletropostoCardPublicKey, getPointInfo, getPublicStatus, hashIp, isValidCode, isValidToken, parseAmount, requestStop, type PublicStatus } from "@/lib/eletroposto";
+import { createEletropostoPayment, endHold, getEletropostoCardPublicKey, getPointInfo, getPublicStatus, hashIp, isValidCode, isValidToken, parseAmount, requestResume, requestStop, type PublicStatus } from "@/lib/eletroposto";
 
 export type StartState = { error?: string };
 
@@ -57,4 +57,16 @@ export async function eletropostoStatus(token: string): Promise<PublicStatus | n
 export async function eletropostoStop(token: string): Promise<{ result: string }> {
   if (!isValidToken(token)) return { result: "not_charging" };
   return { result: await requestStop(token) };
+}
+
+// Recarga pausada (queda de energia ou internet): o cliente manda continuar de onde parou.
+export async function eletropostoResume(token: string): Promise<{ result: string }> {
+  if (!isValidToken(token)) return { result: "not_charging" };
+  return { result: await requestResume(token) };
+}
+
+// Recarga pausada: o cliente desiste de esperar e recebe a sobra agora.
+export async function eletropostoEndHold(token: string): Promise<{ result: string }> {
+  if (!isValidToken(token)) return { result: "not_charging" };
+  return { result: await endHold(token) };
 }
